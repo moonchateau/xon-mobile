@@ -1,0 +1,22 @@
+{
+  "name": "@xon/shared",
+  "version": "0.0.0",
+  "private": true,
+  "description": "XON domain code shared by the mobile app, the API and (later) the admin web: data types, seed data, formatting, the state reducer and selectors, and the API contract.",
+  "type": "module",
+  "exports": {
+    "./types": "./src/types.ts",
+    "./mock": "./src/mock.ts",
+    "./format": "./src/format.ts",
+    "./reducer": "./src/reducer.ts",
+    "./actions": "./src/actions.ts",
+    "./selectors": "./src/selectors.ts",
+    "./api": "./src/api.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "~6.0.3"
+  }
+}

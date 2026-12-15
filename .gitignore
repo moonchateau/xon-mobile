@@ -41,9 +41,9 @@ yarn-error.*
 example
 
 # generated native folders
-/ios
-/android
+apps/*/ios/
+apps/*/android/
 
 # screenshot comparisons
-scripts/compare/out/
-scripts/parity/.out/
+apps/mobile/scripts/compare/out/
+apps/mobile/scripts/parity/.out/
