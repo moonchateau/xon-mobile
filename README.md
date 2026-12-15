@@ -6,7 +6,7 @@ part of the product:
 | Folder | What | Status |
 | --- | --- | --- |
 | [`apps/mobile`](apps/mobile/README.md) | Mobile app for players and brands (Expo / React Native) | Screens done, on mock data |
-| `apps/api` | Backend API (Node.js, Fastify, PostgreSQL) | In progress |
+| [`apps/api`](apps/api/README.md) | Backend API (Node.js, Fastify, PostgreSQL) | Scaffold done; business rules next |
 | `apps/admin` | Admin XON web panel | Later |
 | `packages/shared` | Code shared by all of them: data types, seed data, formatting, business rules, API contract | Done |
 

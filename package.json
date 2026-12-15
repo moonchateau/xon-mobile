@@ -11,6 +11,7 @@
     "api": "npm run dev -w apps/api",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
-    "parity": "npm run parity -w apps/mobile"
+    "parity": "npm run parity -w apps/mobile",
+    "test": "npm run test --workspaces --if-present"
   }
 }

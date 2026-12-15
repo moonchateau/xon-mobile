@@ -5,7 +5,7 @@ npm workspaces. Each app has its own instructions; read them before working ther
 | Folder | What | Instructions |
 | --- | --- | --- |
 | `apps/mobile` | Expo / React Native app (Player + Brand), runs in Expo Go | `apps/mobile/AGENTS.md` |
-| `apps/api` | Node.js backend (Fastify, PostgreSQL) | `apps/api/README.md` |
+| `apps/api` | Node.js backend (Fastify, PostgreSQL via Drizzle) | `apps/api/README.md` |
 | `packages/shared` | `@xon/shared`: data types, seed data, formatting, reducer + selectors (the business rules), API contract | this file |
 
 ## Rules
@@ -29,5 +29,6 @@ npm run mobile         # Expo dev server for the app
 npm run api            # API dev server
 npm run typecheck      # every workspace
 npm run lint           # every workspace that has a linter
+npm test               # every workspace that has tests (API: in-memory Postgres)
 npm run parity         # shared rules vs. the mockup
 ```
