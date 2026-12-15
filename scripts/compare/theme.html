@@ -1,0 +1,78 @@
+<!--
+  Reference markup for src/app/dev/tema.tsx, written with the mockup's own CSS
+  classes. shoot.mjs injects d:\id-jobstreet\src\styles.css (read-only) at the
+  STYLES marker below, so this renders exactly as the web mockup would.
+-->
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet" />
+    <style>
+      /*STYLES*/
+      .swatch-grid { display: flex; flex-wrap: wrap; gap: 10px; }
+      .swatch { width: 22%; flex-grow: 1; display: flex; flex-direction: column; gap: 6px; }
+      .swatch i { display: block; height: 44px; border-radius: 10px; border: 1px solid var(--line); }
+    </style>
+  </head>
+  <body>
+    <div class="phone">
+      <main class="screen">
+        <header class="topbar">
+          <h1 style="padding-left: 6px">Tema XON</h1>
+          <span class="logo" style="font-size: 18px">XON</span>
+        </header>
+        <div class="pad pb-nav">
+          <div class="hero">
+            <p class="small muted-w">Saldo dompet</p>
+            <div class="h1 mt4">Rp1.250.000</div>
+            <p class="xs muted-w mt8">Fase 1 · tema &amp; token dari styles.css</p>
+          </div>
+
+          <div class="section-head"><h2>Warna</h2></div>
+          <div class="swatch-grid">
+            <!--SWATCHES-->
+          </div>
+
+          <div class="section-head"><h2>Tipografi</h2></div>
+          <div class="card">
+            <div class="h1">Judul piksel</div>
+            <div class="h2 mt8">Judul h2 Inter 800</div>
+            <div class="h3 mt8">Judul h3 Inter 700</div>
+            <p class="mt8">Teks isi 16px Inter 400</p>
+            <p class="small ink2 mt8">Teks kecil 12,5px warna ink-2</p>
+            <p class="xs muted mt8">Teks xs 11,5px warna muted</p>
+            <p class="px text-teal mt8" style="font-size: 13px">+7 XP · PIKSEL</p>
+            <p class="link mt8">Lihat semua</p>
+          </div>
+
+          <div class="section-head"><h2>Tombol</h2></div>
+          <div class="stack">
+            <button class="btn btn-primary block">Ambil Quest <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></svg></button>
+            <div class="row">
+              <button class="btn btn-teal grow">Teal</button>
+              <button class="btn btn-success grow">Setujui</button>
+              <button class="btn btn-danger grow">Tolak</button>
+            </div>
+            <div class="row">
+              <button class="btn btn-soft grow">Soft</button>
+              <button class="btn btn-soft-teal grow">Soft teal</button>
+            </div>
+            <div class="row">
+              <button class="btn btn-ghost grow"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" /><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" /></svg>Ghost</button>
+              <button class="btn btn-danger-soft grow">Hapus</button>
+            </div>
+            <div class="row">
+              <button class="btn sm btn-primary"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14" /><path d="M12 5v14" /></svg>Kecil</button>
+              <button class="btn sm btn-teal">Teal</button>
+              <button class="btn sm btn-ghost">Ghost</button>
+              <button class="btn sm btn-primary" disabled>Nonaktif</button>
+            </div>
+            <button class="btn btn-primary block" disabled>Tombol nonaktif</button>
+          </div>
+        </div>
+      </main>
+    </div>
+  </body>
+</html>
