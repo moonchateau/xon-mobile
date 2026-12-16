@@ -37,6 +37,7 @@ import type {
   Quest,
   Role,
 } from './types';
+import { CHANGES } from './changes';
 import { rupiah, uid } from './format';
 import type { Action } from './actions';
 
@@ -151,10 +152,21 @@ function approve(s: AppState, pid: string, { rating = null, comment = '', mode =
 function refundUnused(s: AppState, questId: string, label: string): AppState {
   const q = findQ(s, questId);
   if (!q.funded) return s;
-  const used = s.participations.filter((p) => p.questId === questId && ['selesai', 'berjalan', 'ditinjau', 'ditolak', 'sengketa'].includes(p.status)).length;
+  const lost = (p: Participation) => CHANGES.refundFailedWork && p.status === 'ditolak' && !!p.final;
+  const used = s.participations.filter((p) => p.questId === questId && ['selesai', 'berjalan', 'ditinjau', 'ditolak', 'sengketa'].includes(p.status) && !lost(p)).length;
   const refund = Math.max(0, q.slots - used) * q.reward;
   if (!refund) return s;
   return { ...s, brandTx: [{ id: uid('bt'), brandId: q.brandId, type: 'refund', label: `${label}: ${q.title}`, amount: refund, date: now() }, ...s.brandTx] };
+}
+
+/**
+ * Give back the reward of work that just failed for good, if its quest already
+ * closed. On a live quest nothing happens: the slot frees up, or closing refunds it.
+ */
+function refundFailed(s: AppState, questId: string): AppState {
+  const q = findQ(s, questId);
+  if (!CHANGES.refundFailedWork || !q.funded || ['aktif', 'ditinjau_admin'].includes(q.status)) return s;
+  return { ...s, brandTx: [{ id: uid('bt'), brandId: q.brandId, type: 'refund', label: `Pengembalian escrow (tugas tidak selesai): ${q.title}`, amount: q.reward, date: now() }, ...s.brandTx] };
 }
 
 export function reducer(state: AppState, a: Action): AppState {
@@ -287,7 +299,7 @@ export function reducer(state: AppState, a: Action): AppState {
         xp: Math.max(0, x.xp - RULES.cancelXpPenalty),
         reputation: clamp((x.reputation ?? 90) - RULES.cancelRepPenalty, 0, 100),
       }));
-      return n;
+      return refundFailed(n, p.questId);
     }
     case 'OPEN_DISPUTE': {
       const p = findP(s, a.pid);
@@ -479,6 +491,7 @@ export function reducer(state: AppState, a: Action): AppState {
       if (a.winner === 'player') n = approve(n, d.pid, { mode: 'admin' });
       else {
         n = setP(n, d.pid, (x) => ({ ...x, status: 'ditolak', final: true, rejectReason: `${x.rejectReason} (keputusan final admin)` }));
+        n = refundFailed(n, q.id);
         n = addNotifs(
           n,
           notif('player', p.playerId, 'dispute', 'Sengketa diputuskan', `Penolakan brand dipertahankan: ${a.note}`, `/p/kerja/${p.id}`),

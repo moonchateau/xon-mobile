@@ -5,11 +5,12 @@
  */
 import { RULES, brandQuota, levelIdx, levelOf } from './mock';
 import type { AppState, Participation, Quest, Role } from './types';
-import { isToday } from './format';
+import { CHANGES } from './changes';
+import { isToday, lewatTenggat } from './format';
 
 export type CanTake =
   | { ok: true }
-  | { ok: false; reason: 'closed' | 'taken' | 'blocked' | 'kyc' | 'level' | 'full' | 'limit'; label: string };
+  | { ok: false; reason: 'closed' | 'taken' | 'blocked' | 'kyc' | 'level' | 'full' | 'limit' | 'expired' | 'filter'; label: string };
 
 /** Current accounts (`useMe`). */
 export function selectMe(state: AppState) {
@@ -37,10 +38,14 @@ export function selectQuestHelpers(state: AppState) {
   const canTake = (q: Quest): CanTake => {
     const pl = state.players[meP];
     if (q.status !== 'aktif') return { ok: false, reason: 'closed', label: 'Quest tidak aktif' };
+    if (CHANGES.enforceEndDate && !myParticipation(q.id) && lewatTenggat(q.endDate)) return { ok: false, reason: 'expired', label: 'Quest sudah berakhir' };
     if (myParticipation(q.id)) return { ok: false, reason: 'taken', label: 'Sudah diambil' };
     if (pl.blocked) return { ok: false, reason: 'blocked', label: 'Akun diblokir' };
     if (pl.kyc?.status !== 'lolos') return { ok: false, reason: 'kyc', label: 'Verifikasi identitas dulu' };
     if (levelIdx(levelOf(pl.xp).id) < levelIdx(q.minLevel)) return { ok: false, reason: 'level', label: 'Level belum cukup' };
+    const { city = '', minRating = 0 } = (CHANGES.enforcePlayerFilter && !invitedTo(q.id) && q.playerFilter) || {};
+    if (city && pl.city !== city) return { ok: false, reason: 'filter', label: `Khusus player di ${city}` };
+    if (pl.rating < minRating) return { ok: false, reason: 'filter', label: `Butuh rating ≥ ${String(minRating).replace('.', ',')}` };
     if (filled(q) >= q.slots) return { ok: false, reason: 'full', label: 'Slot penuh' };
     if (takenToday >= RULES.dailyQuestLimit) return { ok: false, reason: 'limit', label: 'Batas quest harian tercapai' };
     return { ok: true };

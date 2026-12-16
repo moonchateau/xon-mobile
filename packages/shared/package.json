@@ -12,7 +12,8 @@
     "./actions": "./src/actions.ts",
     "./selectors": "./src/selectors.ts",
     "./api": "./src/api.ts",
-    "./autoCheck": "./src/autoCheck.ts"
+    "./autoCheck": "./src/autoCheck.ts",
+    "./changes": "./src/changes.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

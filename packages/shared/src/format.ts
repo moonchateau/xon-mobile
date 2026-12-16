@@ -7,6 +7,8 @@
  * scripts/parity checks every function against the original on Node's full ICU.
  */
 
+import { CHANGES } from './changes';
+
 const DAY = 86400000;
 const HOUR = 3600000;
 
@@ -53,8 +55,12 @@ export const tanggalPendek = (iso: string) => {
 
 export const sisaHari = (iso: string) => Math.ceil((new Date(iso).setHours(23, 59, 59) - Date.now()) / DAY);
 
+/** Is the last day over? */
+export const lewatTenggat = (iso: string) => new Date(iso).setHours(23, 59, 59) < Date.now();
+
 export const labelSisaHari = (iso: string) => {
-  const d = sisaHari(iso);
+  // sisaHari counts to the end of the day, so on the last day it still says 1
+  const d = sisaHari(iso) - (CHANGES.enforceEndDate ? 1 : 0);
   if (d < 0) return 'Berakhir';
   if (d === 0) return 'Hari ini';
   if (d === 1) return 'Besok';

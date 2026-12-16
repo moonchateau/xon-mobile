@@ -144,6 +144,7 @@ const app = await bundle(
    export * as mock from '@xon/shared/mock'
    export * as reducer from '@xon/shared/reducer'
    export * as sel from '@xon/shared/selectors'
+   export { CHANGES } from '@xon/shared/changes'
    export * as store from './src/store/store'
    export * as api from './src/services/api/local'
    export * as autoCheck from './src/services/autoCheck'
@@ -151,6 +152,9 @@ const app = await bundle(
   root,
   { tsconfig: path.join(root, 'tsconfig.json'), plugins: [mutate] },
 );
+
+// Rules changed on purpose since the port: off here, so the rest is compared 1:1.
+for (const k of Object.keys(app.CHANGES)) app.CHANGES[k] = false;
 
 /* ---------- Comparison helpers ---------- */
 
