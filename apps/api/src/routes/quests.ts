@@ -65,6 +65,13 @@ function visibleTo(actor: Actor | null): SQL | undefined {
   return actor?.role === 'brand' ? or(published, eq(quests.brandId, actor.brandId)) : published;
 }
 
+/** An admin's note is for the brand it's about. */
+function questFor(actor: Actor | null, row: typeof quests.$inferSelect): Quest {
+  const q = fromRow<Quest>(quests, row);
+  if (actor?.role !== 'admin' && !(actor?.role === 'brand' && actor.brandId === q.brandId)) delete q.adminNote;
+  return q;
+}
+
 export const questRoutes =
   (db: Db): FastifyPluginAsync =>
   async (app) => {
@@ -74,7 +81,7 @@ export const questRoutes =
         .from(quests)
         .where(and(eq(quests.id, id), visibleTo(actor)));
       if (!row) throw notFound('Quest', id);
-      return fromRow<Quest>(quests, row);
+      return questFor(actor, row);
     };
 
     /** GET /v1/quests?status=aktif&brandId=b1 → Quest[], newest first. */
@@ -85,7 +92,7 @@ export const questRoutes =
         .from(quests)
         .where(and(visibleTo(req.actor), q.status ? eq(quests.status, q.status) : undefined, q.brandId ? eq(quests.brandId, q.brandId) : undefined))
         .orderBy(desc(quests.createdAt), quests.id);
-      return rows.map((r) => fromRow<Quest>(quests, r));
+      return rows.map((r) => questFor(req.actor, r));
     });
 
     /** GET /v1/quests/:id → Quest, or 404. */

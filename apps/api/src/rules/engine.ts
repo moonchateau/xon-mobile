@@ -21,12 +21,14 @@ import { LOAD, type Loader, type ServerAction } from './load';
 import { persist } from './persist';
 import { Slice } from './slice';
 
-async function run(db: Db, action: ServerAction, load: Loader, guard?: (s: Slice['state']) => void): Promise<void> {
+async function run(db: Db, action: ServerAction, load: Loader, actor?: Actor, guard?: (s: Slice['state']) => void): Promise<void> {
   await db.transaction(async (tx) => {
     const slice = new Slice(tx);
     await load(slice, action);
     guard?.(slice.state);
-    await persist(slice, reducer(slice.state, action));
+    const after = reducer(slice.state, action);
+    // The app has one made-up admin; here the log names the real one
+    await persist(slice, actor?.role === 'admin' ? { ...after, adminLog: after.adminLog.map((entry) => ({ ...entry, by: actor.name })) } : after);
   });
 }
 
@@ -34,7 +36,7 @@ async function run(db: Db, action: ServerAction, load: Loader, guard?: (s: Slice
 export function execute(db: Db, action: Exclude<ServerAction, { type: 'AUTO_APPROVE_DUE' }>, actor: Actor): Promise<void> {
   // TypeScript can't see that both lookups belong to the same action type
   const guard = GUARD[action.type] as (s: Slice['state'], a: ServerAction, actor: Actor) => void;
-  return run(db, action, LOAD[action.type] as Loader, (s) => guard(s, action, actor));
+  return run(db, action, LOAD[action.type] as Loader, actor, (s) => guard(s, action, actor));
 }
 
 /** Run an action without guards, for the server itself and the parity test. Never with input from a request. */

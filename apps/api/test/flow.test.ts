@@ -11,6 +11,8 @@ import { reducer, seed } from '@xon/shared/reducer';
 import type { AppState, Quest } from '@xon/shared/types';
 
 import { readState, writeState } from '../src/db/state';
+import { DEV_2FA_CODE } from '../src/login/credentials';
+import { newTotpSecret } from '../src/login/crypto';
 import { LOAD } from '../src/rules/load';
 import { buildServer } from '../src/server';
 import { comparable, createTestDb, newQuestBody, proofBody } from './helpers';
@@ -96,7 +98,10 @@ describe('every endpoint does what the app does', () => {
 
   it('new player: register, rejected and passed KYC', async () => {
     const who = { name: 'Rani Kusuma', phone: '081299990000' };
-    const { playerId } = await call<{ playerId: string }>(null, 'POST', '/players', who, (r) => ({ type: 'REGISTER_PLAYER', id: r.playerId, ...who }));
+    const otp = await app.inject({ method: 'POST', url: '/v1/auth/otp', payload: { phone: '+62 812-9999-0000' } });
+    const { otpId, devCode } = otp.json<{ otpId: string; devCode: string }>();
+    const body = { name: who.name, otpId, code: devCode };
+    const { playerId } = await call<{ playerId: string }>(null, 'POST', '/auth/player/register', body, (r) => ({ type: 'REGISTER_PLAYER', id: r.playerId, ...who }));
     const young = { status: 'ditolak' as const, name: 'Rani Kusuma', dob: '2010-02-01', note: 'Usia 16 tahun.' };
     await call(`player:${playerId}`, 'PUT', '/me/kyc', young, { type: 'SET_KYC', playerId, kyc: young });
     const bank = { type: 'ewallet' as const, label: 'DANA', number: '•••• 7788', name: 'Rani K.' };
@@ -105,7 +110,7 @@ describe('every endpoint does what the app does', () => {
   });
 
   it('new brand: KYB rejected, resubmitted, approved; first quest reviewed by an admin', async () => {
-    const profile = { name: 'Roti Bakar Mas Joko', industry: 'UMKM · Makanan', city: 'Depok', email: 'joko@rotibakar.id', phone: '0812 1111 2222', color: '#7C3AED', bio: '', twoFA: true };
+    const profile = { name: 'Roti Bakar Mas Joko', industry: 'UMKM · Makanan', city: 'Depok', email: 'joko@rotibakar.id', phone: '0812 1111 2222', color: '#7C3AED', bio: '' };
     const kyb = {
       docs: { nib: true, npwp: true, akta: true },
       pic: { name: 'Joko Susilo', kyc: true },
@@ -113,9 +118,9 @@ describe('every endpoint does what the app does', () => {
       letterOfAuthority: false,
       ownership: { method: 'instagram', value: '@rotibakarmasjoko', verified: false },
     };
-    const { brandId } = await call<{ brandId: string }>(null, 'POST', '/brands', { ...profile, kyb }, (r) => ({
+    const { brandId } = await call<{ brandId: string }>(null, 'POST', '/auth/brand/register', { ...profile, kyb, password: 'rahasia123', totp: { secret: newTotpSecret(), code: DEV_2FA_CODE } }, (r) => ({
       type: 'REGISTER_BRAND',
-      brand: { ...profile, id: r.brandId, kyb: { ...kyb, status: 'diproses', profileComplete: false, submittedAt: now() } },
+      brand: { ...profile, twoFA: true, id: r.brandId, kyb: { ...kyb, status: 'diproses', profileComplete: false, submittedAt: now() } },
     }));
     const me = `brand:${brandId}`;
     await call('admin', 'POST', `/admin/brands/${brandId}/kyb-decision`, { approve: false, note: 'NIB buram' }, { type: 'KYB_DECISION', brandId, approve: false, note: 'NIB buram' });

@@ -16,6 +16,9 @@ import type { AppState } from '@xon/shared/types';
 import { connect, MIGRATIONS_DIR } from '../src/db/client';
 import { dailyCompletions } from '../src/db/schema';
 import { readState, writeState } from '../src/db/state';
+import { totpCode } from '../src/login/crypto';
+import { DEMO_TOTP_SECRET } from '../src/login/credentials';
+import { createDemoLogins, DEMO_BRAND_EMAIL, DEMO_PASSWORD } from '../src/login/demo';
 import { buildServer } from '../src/server';
 import { newQuestBody } from './helpers';
 
@@ -66,7 +69,8 @@ describe.skipIf(!process.env.RACES)('simultaneous requests', () => {
   };
   beforeEach(reset);
 
-  const post = (actor: string, url: string, payload?: object) => app.inject({ method: 'POST', url: `/v1${url}`, headers: { 'x-dev-actor': actor }, payload });
+  /** `actor` '-' = not signed in */
+  const post = (actor: string, url: string, payload?: object) => app.inject({ method: 'POST', url: `/v1${url}`, headers: actor === '-' ? {} : { 'x-dev-actor': actor }, payload });
   /** How many of these came back with each status code. */
   const tally = async (requests: ReturnType<typeof post>[]) => {
     const out: Record<number, number> = {};
@@ -121,6 +125,30 @@ describe.skipIf(!process.env.RACES)('simultaneous requests', () => {
     const s = await state();
     const used = s.participations.filter((p) => p.questId === 'q1').length;
     expect(selectBrandFinance(s, 'b1').balance).toBe(before + (8 - used) * 150_000);
+  });
+
+  it('a one-time code logs in or registers once, and guesses are counted', async () => {
+    const ask = async (phone: string) => {
+      const { otpId, devCode } = (await post('-', '/auth/otp', { phone })).json<{ otpId: string; devCode: string }>();
+      return { otpId, code: devCode };
+    };
+    const login = await ask('081234567890');
+    const results = await Promise.all(times(8, () => post('-', '/auth/player/login', login)));
+    expect(results.filter((r) => r.statusCode === 200)).toHaveLength(1);
+
+    const body = { ...(await ask('081299990000')), name: 'Rani' };
+    expect(await tally(times(5, () => post('-', '/auth/player/register', body)))).toEqual({ 201: 1, 409: 4 });
+
+    const last = await ask('081277776666');
+    const guess = { ...last, code: last.code === '111111' ? '222222' : '111111' };
+    const guesses = await Promise.all(times(12, () => post('-', '/auth/player/login', guess)));
+    expect(guesses.filter((r) => r.json<{ error: { code: string } }>().error.code === 'wrong_code')).toHaveLength(5);
+  });
+
+  it('an authenticator code logs in once', async () => {
+    await createDemoLogins(conn.db);
+    const login = { email: DEMO_BRAND_EMAIL, password: DEMO_PASSWORD, code: totpCode(DEMO_TOTP_SECRET) };
+    expect(await tally(times(6, () => post('-', '/auth/brand/login', login)))).toEqual({ 200: 1, 409: 5 });
   });
 
   it('a mix of everything neither deadlocks nor fails', async () => {

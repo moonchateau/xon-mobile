@@ -35,6 +35,10 @@ export type DataState = Omit<AppState, 'auth'>;
  * here, which `writeState` checks so a new table can't be forgotten.
  */
 const CHILD_FIRST = [
+  t.sessions,
+  t.credentials,
+  t.otpCodes,
+  t.rateLimits,
   t.disputes,
   t.invites,
   t.reports,
@@ -53,7 +57,7 @@ const CHILD_FIRST = [
 
 const ALL_TABLES = Object.values(t).filter((v) => typeof v === 'object' && v !== null && Symbol.for('drizzle:IsDrizzleTable') in v);
 
-/** Replace everything in the database with `state`, in one transaction. */
+/** Replace everything in the database with `state`, in one transaction. Logins and sessions are gone afterwards. */
 export async function writeState(db: Db, state: DataState): Promise<void> {
   if (ALL_TABLES.length !== CHILD_FIRST.length) throw new Error('state.ts: CHILD_FIRST is missing a table from schema.ts');
   await db.transaction(async (tx) => {

@@ -26,32 +26,17 @@ const RateBody = z.object({ rating, comment: text(500).default('') });
 const ApproveBody = z.object({ rating: rating.nullable().default(null), comment: text(500).default('') });
 const RejectBody = z.object({ reason: text(300).min(1) });
 
+const pidOf = (req: { params: unknown }) => PidParams.parse(req.params).pid;
+
 export const participationRoutes =
   (db: Db): FastifyPluginAsync =>
   async (app) => {
-    const pidOf = (req: { params: unknown }) => PidParams.parse(req.params).pid;
-
+    
     /* ---------- Player ---------- */
 
     app.post('/participations/:pid/objectives/:index/toggle', async (req, reply) => {
       await execute(db, { type: 'TOGGLE_OBJECTIVE', ...ObjectiveParams.parse(req.params) }, playerOf(req));
       return reply.status(204).send();
-    });
-
-    /** Send proof for review → the automatic checks' result. */
-    app.post('/participations/:pid/proof', async (req) => {
-      const actor = playerOf(req);
-      const pid = pidOf(req);
-      const proof = { ...ProofBody.parse(req.body), ts: new Date().toISOString() };
-      const [row] = await db
-        .select({ need: quests.proof })
-        .from(participations)
-        .innerJoin(quests, eq(quests.id, participations.questId))
-        .where(eq(participations.id, pid));
-      if (!row) throw notFound('Pengerjaan', pid);
-      const result = simulateAutoChecks(row.need);
-      await execute(db, { type: 'SUBMIT_PROOF', pid, proof, ...result }, actor);
-      return result;
     });
 
     /** Give up the slot: costs XP and reputation. */
@@ -83,5 +68,26 @@ export const participationRoutes =
     app.post('/participations/:pid/reject', async (req, reply) => {
       await execute(db, { type: 'REJECT_WORK', pid: pidOf(req), ...RejectBody.parse(req.body) }, brandOf(req));
       return reply.status(204).send();
+    });
+  };
+
+/** Proof whose automatic checks are simulated (always clean). Phase 5 adds uploads and real checks. */
+export const simulatedProofRoutes =
+  (db: Db): FastifyPluginAsync =>
+  async (app) => {
+    /** Send proof for review → the automatic checks' result. */
+    app.post('/participations/:pid/proof', async (req) => {
+      const actor = playerOf(req);
+      const pid = pidOf(req);
+      const proof = { ...ProofBody.parse(req.body), ts: new Date().toISOString() };
+      const [row] = await db
+        .select({ need: quests.proof })
+        .from(participations)
+        .innerJoin(quests, eq(quests.id, participations.questId))
+        .where(eq(participations.id, pid));
+      if (!row) throw notFound('Pengerjaan', pid);
+      const result = simulateAutoChecks(row.need);
+      await execute(db, { type: 'SUBMIT_PROOF', pid, proof, ...result }, actor);
+      return result;
     });
   };

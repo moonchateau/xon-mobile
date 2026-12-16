@@ -37,6 +37,7 @@ them unchanged.
 | `npm run db:migrate` | Applies pending migrations (creates the database first if needed) |
 | `npm run db:seed` | Replaces all data with the app's demo data (dates are relative to now) |
 | `npm run db:reset` | Migrate + seed |
+| `npm run admin:create -- <email> "<name>"` | Make an admin account, or reset its password and authenticator |
 | `npm run db:studio` | Browse the database in Drizzle Studio |
 
 ## Layout
@@ -54,7 +55,8 @@ src/
     migrate.ts        npm run db:migrate
     seed.ts           npm run db:seed
     dailies.ts        daily missions: per player, per day
-  auth.ts             who is calling (x-dev-actor for now), role checks
+  auth.ts             who is calling, role checks
+  login/              one-time codes, passwords + authenticator, sessions, attempt limits, demo logins
   errors.ts           Refusal: an error the caller gets to see
   rules/
     engine.ts         execute(): one action in one transaction
@@ -68,25 +70,54 @@ test/
   parity.test.ts      the app's parity scenario through the engine, whole database compared after every step
   flow.test.ts        every endpoint over HTTP, compared with the app's reducer
   refusals.test.ts    everything that must be refused, and changes nothing
+  login.test.ts       codes, passwords, sessions, limits
+  changes.test.ts     the rules that deliberately differ from the mockup
   races.test.ts       simultaneous requests (npm run test:races)
   roundtrip / server  seed round-trip, reads, error format
 ```
 
-## Development mode
+## Logging in
 
-There is no login yet (phase 3). In development mode (`npm run dev`) a request says who it's from in a header:
+Each login answers with `{ token, expiresAt, … }`; send the token as `Authorization: Bearer <token>`. A 401 on any
+request means: log in again.
 
-```
-x-dev-actor: player:w1        (or  brand:b1  or  admin)
-```
+| Who | How |
+| --- | --- |
+| Player | `POST /v1/auth/otp` `{ phone }` sends a 6-digit code and answers `{ otpId }`, then `/auth/player/login` `{ otpId, code }`, or `/auth/player/register` with a `name` too. A login with a number that has no account answers `not_registered` and leaves the code usable for registering |
+| Brand | `POST /v1/auth/brand/login` `{ email, password, code }`, code from an authenticator app. New: `/auth/brand/2fa-setup` `{ email }` gives the secret for the QR code, then `/auth/brand/register` with the profile, `password` and `totp: { secret, code }` |
+| Admin | `POST /v1/auth/admin/login`, like a brand. Accounts are made with `npm run admin:create -- <email> "<name>"`; running it again for the same email resets its password and authenticator |
 
-```bash
-curl -X POST http://localhost:3000/v1/quests/q17/take -H "x-dev-actor: player:w1"
-```
+`GET /v1/auth/me` tells whose session it is, `POST /v1/auth/logout` ends it.
 
-Anyone who can reach the server can then act as anyone, so `npm start` ignores the header: reads work, everything
-else answers 401. It also leaves out the endpoints marked *dev* below, whose real version needs an outside
-provider (OTP, KYC, payments).
+Sessions end after 90 days (player), 30 days (brand) or 12 hours (admin) without use, and at most 365, 180 or 7
+days after logging in. Codes last 5 minutes and 5 attempts; a number gets at most 5 messages per hour (20 per day
+from everyone together); an email allows 10 attempts per 15 minutes.
+
+**Demo logins** (made by `npm run db:seed`): brand `ops@kopisenja.id`, admin `admin@xon.id`, both with password
+`rahasia123`. For real codes, add `DEMO_TOTP_SECRET` (`src/login/credentials.ts`) to an authenticator app. The demo player is
+0812-3456-7890.
+
+### Development mode
+
+`npm run dev` makes testing easier. `npm start` has none of this:
+
+- The SMS isn't sent: the code is in the answer (`devCode`) and in the server's log.
+- The demo logins work, and `000000` works as authenticator code.
+- Instead of logging in, a request can name an account: `x-dev-actor: player:w1` (or `brand:b1`, or `admin`).
+  ```bash
+  curl -X POST http://localhost:3000/v1/quests/q17/take -H "x-dev-actor: player:w1"
+  ```
+- The endpoints marked *dev* below exist. Their real version needs an outside provider (KYC, proof checks, payments).
+
+Anyone who can reach the server can then act as anyone, so only use it with demo data.
+
+### Before going live
+
+- An SMS or WhatsApp provider: pass it to `buildServer({ sms })`. Until then `npm start` answers 503 to `/auth/otp`.
+- Behind a reverse proxy, set Fastify's `trustProxy`, or all users share one address in the attempt limits.
+- Encrypt `credentials.totp_secret` with a key from outside the database.
+- Confirm a brand's email address before its KYB counts (needs an email provider).
+- A way to reset a forgotten brand password (the app has no screen for it yet).
 
 ## Endpoints
 
@@ -97,8 +128,7 @@ Paths start with `/v1`. Writes answer 204 without a body, or 201 with what's lis
 | anyone | GET `/health` (no `/v1`) | `{ ok, db }`, 503 when the database is unreachable |
 | anyone | GET `/quests?status=&brandId=` | `Quest[]`, newest first. Unpublished ones only for their brand and admins |
 | anyone | GET `/quests/:id` | `Quest` |
-| *dev* | POST `/players` | Register a player → `{ playerId }` |
-| *dev* | POST `/brands` | Register a brand, into the KYB queue → `{ brandId }` |
+| anyone | `/auth/…` | See Logging in |
 | player | PATCH `/me/profile` | City, interests, bio |
 | player | PUT `/me/kyc` *(dev)* | Simulated KYC result |
 | player | POST `/me/push/toggle` | `{ key }` |
@@ -108,7 +138,7 @@ Paths start with `/v1`. Writes answer 204 without a body, or 201 with what's lis
 | player | POST `/quests/:id/take` | → `{ pid }` |
 | player | POST `/quests/:id/reports` | `{ reason, note }` |
 | player | POST `/participations/:pid/objectives/:index/toggle` | Tick a step |
-| player | POST `/participations/:pid/proof` | Send proof → `{ checks, ai }` |
+| player | POST `/participations/:pid/proof` *(dev)* | Send proof → `{ checks, ai }`, simulated |
 | player | DELETE `/participations/:pid` | Give up the slot |
 | player | POST `/participations/:pid/dispute` | `{ reason }` → `{ disputeId }` |
 | player | POST `/participations/:pid/brand-rating` | `{ rating, comment }` |
@@ -160,7 +190,9 @@ which (`insufficient_balance`, `cannot_take`, `wrong_status`, …) and `message`
 
 1. ✅ Scaffold, schema, migrations, demo seed, health + quest reads, tests
 2. ✅ Business rules: every store action as an endpoint, checked against the shared reducer
-3. Auth: phone OTP / email + 2FA, sessions, roles (SMS simulated at first)
+3. ✅ Auth: phone OTP / email + 2FA, sessions, roles (SMS simulated)
 4. Switch the app to the API area by area (dev-menu switch keeps mock mode)
-5. Uploads (proof photos/videos, KTP) and timed jobs (auto-approve, dispute SLA) with pg-boss
+5. Uploads (proof photos/videos, KTP) with real proof checks, and timed jobs with pg-boss: auto-approve, dispute SLA, closing quests
+   after their last day, giving up on rejected work that's never resubmitted (its escrow waits until then),
+   clearing expired logins
 6. Admin endpoints (used by the dev menu's admin simulator until Admin XON exists)

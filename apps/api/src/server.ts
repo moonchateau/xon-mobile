@@ -10,11 +10,14 @@ import { ZodError } from 'zod';
 import { DEV_ACTOR_HEADER, parseDevActor } from './auth';
 import type { Db } from './db/client';
 import { Refusal, type ApiError } from './errors';
+import { simulatedSms, type SmsSender } from './login/otp';
+import { actorForToken } from './login/sessions';
 import { adminRoutes } from './routes/admin';
+import { authRoutes } from './routes/auth';
 import { brandRoutes, simulatedBrandRoutes } from './routes/brands';
 import { devRoutes } from './routes/dev';
 import { notificationRoutes } from './routes/notifications';
-import { participationRoutes } from './routes/participations';
+import { participationRoutes, simulatedProofRoutes } from './routes/participations';
 import { playerRoutes, simulatedPlayerRoutes } from './routes/players';
 import { questRoutes } from './routes/quests';
 
@@ -24,28 +27,33 @@ export type ServerOptions = {
   logger?: FastifyServerOptions['logger'];
   /**
    * Development mode: callers may name themselves in `x-dev-actor`, and steps
-   * that need an outside provider (OTP, KYC, payments) are simulated. Anyone who
+   * that need an outside provider (SMS, KYC, proof checks, payments) are simulated. Anyone who
    * can reach the server can then act as anyone, so it's off unless asked for.
    */
   dev?: boolean;
+  /** Sends one-time codes. Without one, players can't log in outside development mode. */
+  sms?: SmsSender;
 };
 
-export async function buildServer({ db, corsOrigins = [], logger = false, dev = false }: ServerOptions) {
+export async function buildServer({ db, corsOrigins = [], logger = false, dev = false, sms }: ServerOptions) {
   const app = Fastify({ logger });
 
   await app.register(cors, { origin: corsOrigins, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] });
 
   app.decorateRequest('actor', null);
-  if (dev) {
-    app.addHook('onRequest', async (req) => {
-      const header = req.headers[DEV_ACTOR_HEADER];
-      if (typeof header === 'string') req.actor = parseDevActor(header);
-    });
-  }
+  app.addHook('onRequest', async (req) => {
+    const token = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1];
+    const devActor = req.headers[DEV_ACTOR_HEADER];
+    if (token) {
+      req.actor = await actorForToken(db, token);
+      if (!req.actor) throw new Refusal(401, 'session_expired', 'Sesi berakhir. Masuk lagi untuk melanjutkan.');
+    } else if (dev && typeof devActor === 'string') req.actor = parseDevActor(devActor);
+  });
 
   app.setErrorHandler<FastifyError | ZodError | Refusal>((err, req, reply) => {
     if (err instanceof Refusal) {
       const { code, message, details } = err;
+      if (details && typeof details === 'object' && 'retryAfter' in details) void reply.header('retry-after', String(details.retryAfter));
       return reply.status(err.status).send({ error: { code, message, details } } satisfies ApiError);
     }
     if (err instanceof ZodError) {
@@ -68,7 +76,8 @@ export async function buildServer({ db, corsOrigins = [], logger = false, dev = 
   });
 
   const routes = [questRoutes, participationRoutes, playerRoutes, brandRoutes, adminRoutes, notificationRoutes];
-  if (dev) routes.push(simulatedPlayerRoutes, simulatedBrandRoutes, devRoutes);
+  if (dev) routes.push(simulatedProofRoutes, simulatedPlayerRoutes, simulatedBrandRoutes, devRoutes);
+  await app.register(authRoutes(db, { dev, sms: sms ?? (dev ? simulatedSms(app.log) : undefined) }), { prefix: '/v1' });
   for (const r of routes) await app.register(r(db), { prefix: '/v1' });
 
   return app;

@@ -172,6 +172,9 @@ export const GUARD: { [T in Exclude<ServerActionType, 'AUTO_APPROVE_DUE'>]: Guar
     asBrand(actor, a.brandId);
     const { status } = s.brands[a.brandId].kyb;
     if (a.data.kyb?.status && status !== 'ditolak' && status !== 'belum') throw wrongStatus(status);
+    // Counts towards the quest quota, so it has to be true
+    const { website, address } = { ...s.brands[a.brandId], ...a.data };
+    if (a.data.kyb?.profileComplete && !(website?.trim() && address?.trim())) throw refuse('incomplete', 'Lengkapi website dan alamat dulu', { fields: ['website', 'address'] });
   },
   SAVE_QUEST: (s, a, actor) => {
     asBrand(actor, a.quest.brandId);

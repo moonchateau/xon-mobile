@@ -67,9 +67,8 @@ describe('refusals', () => {
     const simulated = [
       ['POST', '/brand/topups'],
       ['PUT', '/me/kyc'],
-      ['POST', '/players'],
-      ['POST', '/brands'],
       ['POST', '/brand/verifications'],
+      ['POST', '/participations/p1/proof'],
       ['POST', '/dev/auto-approve'],
     ] as const;
     for (const [method, url] of simulated) expect((await prod.inject({ method, url: `/v1${url}`, headers, payload: {} })).statusCode, url).toBe(404);
@@ -178,6 +177,13 @@ describe('refusals', () => {
     expect(paid.sort((a, b) => a - b)).toEqual([-600_000, -30_000]);
   });
 
+  it("shows an admin's note only to the brand it's about", async () => {
+    await send('admin', 'POST', '/admin/quests/q16/takedown', { note: 'Penipuan' });
+    const note = async (actor: string | null) => (await send(actor, 'GET', '/quests/q16')).json<{ adminNote?: string }>().adminNote;
+    expect([await note(null), await note('player:w1'), await note('brand:b1')]).toEqual([undefined, undefined, undefined]);
+    expect([await note('brand:b6'), await note('admin')]).toEqual(['Penipuan', 'Penipuan']);
+  });
+
   it('closing twice, which would refund twice', async () => {
     expect((await send('brand:b1', 'POST', '/quests/q1/close')).statusCode).toBe(204);
     await refused('brand:b1', 'POST', '/quests/q1/close', undefined, 409, 'wrong_status');
@@ -192,6 +198,7 @@ describe('refusals', () => {
     await refused('brand:b2', 'PUT', '/brand/package', { package: 'bisnis' }, 409, 'insufficient_balance');
     await refused('brand:b1', 'PATCH', '/brand', { kyb: { status: 'diproses' } }, 409, 'wrong_status');
     await refused('brand:b7', 'PATCH', '/brand', { kyb: { status: 'lolos' } }, 400, 'bad_request');
+    await refused('brand:b7', 'PATCH', '/brand', { kyb: { profileComplete: true }, website: 'x.id', address: ' ' }, 409, 'incomplete');
     // Reputation, package, … aren't the brand's to set
     const { b1 } = (await readState(t.db)).brands;
     const res = await send('brand:b1', 'PATCH', '/brand', { reputation: 100, package: 'pro', firstQuestApproved: true, bio: 'Baru' });
@@ -214,7 +221,6 @@ describe('refusals', () => {
     await refused('player:w1', 'PUT', '/me/kyc', kyc, 409, 'already_verified');
     await refused('player:w11', 'PUT', '/me/kyc', { ...kyc, dob: '2010-01-01' }, 409, 'too_young');
     await refused('player:w1', 'PUT', '/me/title-badge', { badge: 'tidak-ada' }, 409, 'badge_locked');
-    await refused(null, 'POST', '/players', { name: 'Kembaran', phone: '0812-3456-7890' }, 409, 'phone_taken');
     const { w1 } = (await readState(t.db)).players;
     expect((await send('player:w1', 'PATCH', '/me/profile', { xp: 99_999, reputation: 100, city: 'Bogor' })).statusCode).toBe(204);
     expect((await readState(t.db)).players.w1).toEqual({ ...w1, city: 'Bogor' });

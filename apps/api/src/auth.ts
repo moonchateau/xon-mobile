@@ -1,18 +1,20 @@
 /**
  * Who is making the request.
  *
- * Until real sessions exist (phase 3), callers name themselves in the
- * `x-dev-actor` header: `player:w1`, `brand:b1` or `admin`. That is only
- * accepted when the server runs in development mode (`npm run dev`); with
- * `npm start` every endpoint that needs a caller answers 401.
+ * Normally that's the session token in `Authorization: Bearer …` (login/sessions.ts).
+ * In development mode (`npm run dev`) a request can also simply name an account
+ * in the `x-dev-actor` header: `player:w1`, `brand:b1` or `admin`.
  */
 import type { FastifyRequest } from 'fastify';
+
+import { ADMIN_NAME } from '@xon/shared/mock';
 
 import { Refusal } from './errors';
 
 export type PlayerActor = { role: 'player'; playerId: string };
 export type BrandActor = { role: 'brand'; brandId: string };
-export type AdminActor = { role: 'admin' };
+/** `name` goes into the admin log. */
+export type AdminActor = { role: 'admin'; name: string };
 export type Actor = PlayerActor | BrandActor | AdminActor;
 
 export const DEV_ACTOR_HEADER = 'x-dev-actor';
@@ -25,7 +27,7 @@ declare module 'fastify' {
 
 export function parseDevActor(header: string): Actor {
   const [role, id, ...rest] = header.split(':');
-  if (role === 'admin' && id === undefined) return { role };
+  if (role === 'admin' && id === undefined) return { role, name: ADMIN_NAME };
   if (role === 'player' && id && !rest.length) return { role, playerId: id };
   if (role === 'brand' && id && !rest.length) return { role, brandId: id };
   throw new Refusal(401, 'unauthorized', `${DEV_ACTOR_HEADER} must be "player:<id>", "brand:<id>" or "admin"`);

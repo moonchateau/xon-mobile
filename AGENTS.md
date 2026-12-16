@@ -21,6 +21,8 @@ npm workspaces. Each app has its own instructions; read them before working ther
 - The business rules live in `packages/shared/src/reducer.ts` and `selectors.ts`, ported 1:1 from the mockup.
   `npm run parity` checks them against the mockup's own JS and must stay green. The API runs this same reducer
   inside a database transaction (`apps/api/src/rules`), so never write a rule a second time on the server.
+- Rules that should differ from the mockup get a switch in `packages/shared/src/changes.ts` (the parity script turns
+  them off) and a test in `apps/api/test/changes.test.ts`. Only add one when the user decided it.
 
 ## Commands (from the repo root)
 

@@ -4,12 +4,12 @@ import { z } from 'zod';
 
 import { brandOf } from '../auth';
 import type { Db } from '../db/client';
-import { newId } from '../ids';
 import { execute } from '../rules/engine';
 import { rupiahAmount, text } from './body';
 
 const Ownership = z.object({ method: text(40).min(1), value: text(120), verified: z.boolean() });
-const Register = z.object({
+/** What a brand fills in when it registers (routes/auth.ts). */
+export const BrandProfile = z.object({
   name: text(80).min(3),
   industry: text(80).min(1),
   city: text(80).min(1),
@@ -24,7 +24,6 @@ const Register = z.object({
     letterOfAuthority: z.boolean(),
     ownership: Ownership,
   }),
-  twoFA: z.boolean(),
 });
 const Update = z.object({
   city: text(80).optional(),
@@ -61,15 +60,6 @@ export const brandRoutes =
 export const simulatedBrandRoutes =
   (db: Db): FastifyPluginAsync =>
   async (app) => {
-    /** New brand, straight into the admin's KYB queue → { brandId }. Phase 3 adds the password. */
-    app.post('/brands', async (req, reply) => {
-      const id = newId('b');
-      const body = Register.parse(req.body);
-      const kyb = { ...body.kyb, status: 'diproses' as const, profileComplete: false, submittedAt: new Date().toISOString() };
-      await execute(db, { type: 'REGISTER_BRAND', brand: { ...body, kyb, id } }, { role: 'brand', brandId: id });
-      return reply.status(201).send({ brandId: id });
-    });
-
     /** The app's simulated ownership / 2FA check results. */
     app.post('/brand/verifications', async (req, reply) => {
       const actor = brandOf(req);

@@ -3,13 +3,10 @@ import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 
 import { playerOf } from '../auth';
-import { isUniqueViolation, type Db } from '../db/client';
-import { refuse } from '../errors';
-import { newId } from '../ids';
+import type { Db } from '../db/client';
 import { execute } from '../rules/engine';
 import { category, iso, note, rupiahAmount, text } from './body';
 
-const Register = z.object({ name: text(80).default(''), phone: text(20).min(9) });
 /** No name: it has to stay the one on the KTP. */
 const Profile = z.object({ city: text(80).optional(), interests: z.array(category).max(7).optional(), bio: text(300).optional() });
 const Bank = z.object({ type: z.enum(['bank', 'ewallet']), label: text(40).min(1), number: text(40).min(1), name: text(80).min(1) });
@@ -57,21 +54,10 @@ export const playerRoutes =
     });
   };
 
-/** Steps whose real version needs an outside provider: OTP and identity checks. */
+/** Steps whose real version needs an outside provider: identity checks. */
 export const simulatedPlayerRoutes =
   (db: Db): FastifyPluginAsync =>
   async (app) => {
-    /** New player → { playerId }. Phase 3 asks for an OTP first. */
-    app.post('/players', async (req, reply) => {
-      const id = newId('w');
-      const body = Register.parse(req.body);
-      await execute(db, { type: 'REGISTER_PLAYER', id, ...body }, { role: 'player', playerId: id }).catch((e: unknown) => {
-        if (isUniqueViolation(e)) throw refuse('phone_taken', 'Nomor HP ini sudah terdaftar');
-        throw e;
-      });
-      return reply.status(201).send({ playerId: id });
-    });
-
     /** The app's simulated KYC result. A KYC provider decides this later, not the caller. */
     app.put('/me/kyc', async (req, reply) => {
       const actor = playerOf(req);
