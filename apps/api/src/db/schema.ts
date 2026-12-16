@@ -12,13 +12,12 @@
  * Optional fields of the domain types are nullable columns without a default,
  * so a missing value round-trips as "absent" rather than becoming false/0.
  */
-import { bigint, boolean, doublePrecision, index, integer, jsonb, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
+import { bigint, boolean, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 
 import type {
   AiAssist,
   AutoChecks,
   BrandTx,
-  Daily,
   Difficulty,
   Dispute,
   FraudFlag,
@@ -85,15 +84,21 @@ export const savingTargets = pgTable('saving_targets', {
 });
 
 /**
- * Daily missions. The mockup keeps one list for the signed-in player, so this
- * mirrors that; making them per player is a phase-2 decision.
+ * Daily missions a player has finished, one row per mission per day. The list
+ * of missions itself is fixed (`seedDailies` in @xon/shared); see db/dailies.ts.
  */
-export const dailies = pgTable('dailies', {
-  id: text().primaryKey(),
-  title: text().notNull(),
-  xp: integer().notNull(),
-  done: boolean().notNull(),
-} satisfies Record<keyof Daily, unknown>);
+export const dailyCompletions = pgTable(
+  'daily_completions',
+  {
+    playerId: text()
+      .notNull()
+      .references(() => players.id, { onDelete: 'cascade' }),
+    dailyId: text().notNull(),
+    /** Calendar day in the server's time zone (Asia/Jakarta). */
+    day: date({ mode: 'string' }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.playerId, t.dailyId, t.day] })],
+);
 
 /* ---------------- Brand ---------------- */
 
@@ -210,7 +215,7 @@ export const participations = pgTable(
     disputeId: text(),
     final: boolean(),
   },
-  (t) => [index().on(t.questId), index().on(t.playerId), index().on(t.status)],
+  (t) => [uniqueIndex().on(t.questId, t.playerId), index().on(t.playerId), index().on(t.status)],
 );
 
 /* ---------------- Trust & safety ---------------- */

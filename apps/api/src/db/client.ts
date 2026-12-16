@@ -19,3 +19,9 @@ export function connect(databaseUrl: string): { db: NodePgDatabase<typeof schema
   const db = drizzle({ client: pool, ...DB_OPTIONS });
   return { db, close: () => pool.end() };
 }
+
+/** Did this query fail on a unique index? Drizzle wraps the driver's error in `cause`. */
+export function isUniqueViolation(e: unknown): boolean {
+  const cause = e instanceof Error ? (e.cause ?? e) : e;
+  return typeof cause === 'object' && cause !== null && 'code' in cause && cause.code === '23505';
+}

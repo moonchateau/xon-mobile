@@ -5,12 +5,12 @@
  */
 import { asc } from 'drizzle-orm';
 
+import { DEMO_PLAYER } from '@xon/shared/mock';
 import type {
   AdminLogEntry,
   AppState,
   Brand,
   BrandTx,
-  Daily,
   Dispute,
   FraudFlag,
   Invite,
@@ -24,6 +24,7 @@ import type {
 } from '@xon/shared/types';
 
 import type { Db } from './client';
+import { completedToday, loadDailies } from './dailies';
 import { fromRow, toRow } from './mappers';
 import * as t from './schema';
 
@@ -45,7 +46,7 @@ const CHILD_FIRST = [
   t.quests,
   t.notifications,
   t.adminLog,
-  t.dailies,
+  t.dailyCompletions,
   t.players,
   t.brands,
 ] as const;
@@ -76,7 +77,8 @@ export async function writeState(db: Db, state: DataState): Promise<void> {
       t.savingTargets,
       Object.entries(state.targets).map(([playerId, target]) => ({ playerId, ...target })),
     );
-    await insert(t.dailies, state.dailies);
+    // The app keeps one mission list, for the signed-in player: the demo account.
+    if (state.players[DEMO_PLAYER]) await insert(t.dailyCompletions, completedToday(DEMO_PLAYER, state.dailies));
     await insert(t.brandTransactions, state.brandTx);
     await insert(t.notifications, state.notifs);
     await insert(t.adminLog, state.adminLog);
@@ -85,7 +87,8 @@ export async function writeState(db: Db, state: DataState): Promise<void> {
 
 /**
  * The whole database as app state. Tables have no inherent row order, so every
- * collection comes back sorted by id; endpoints choose their own order.
+ * collection comes back sorted by id; endpoints choose their own order. `dailies`
+ * are the demo player's, for today.
  */
 export async function readState(db: Db): Promise<DataState> {
   const [players, brands, quests, participations, disputes, fraudFlags, reports, invites, withdrawals, targets, dailies, brandTx, notifs, adminLog] = await Promise.all([
@@ -99,7 +102,7 @@ export async function readState(db: Db): Promise<DataState> {
     db.select().from(t.invites).orderBy(asc(t.invites.id)),
     db.select().from(t.withdrawals).orderBy(asc(t.withdrawals.id)),
     db.select().from(t.savingTargets).orderBy(asc(t.savingTargets.playerId)),
-    db.select().from(t.dailies).orderBy(asc(t.dailies.id)),
+    loadDailies(db, DEMO_PLAYER),
     db.select().from(t.brandTransactions).orderBy(asc(t.brandTransactions.id)),
     db.select().from(t.notifications).orderBy(asc(t.notifications.id)),
     db.select().from(t.adminLog).orderBy(asc(t.adminLog.id)),
@@ -116,7 +119,7 @@ export async function readState(db: Db): Promise<DataState> {
     invites: invites.map((r) => fromRow<Invite>(t.invites, r)),
     withdrawals: withdrawals.map((r) => fromRow<Withdrawal>(t.withdrawals, r)),
     targets: Object.fromEntries(targets.map((r) => [r.playerId, fromRow<SavingTarget>(t.savingTargets, r, ['playerId'])])),
-    dailies: dailies.map((r) => fromRow<Daily>(t.dailies, r)),
+    dailies,
     brandTx: brandTx.map((r) => fromRow<BrandTx>(t.brandTransactions, r)),
     notifs: notifs.map((r) => fromRow<Notif>(t.notifications, r)),
     adminLog: adminLog.map((r) => fromRow<AdminLogEntry>(t.adminLog, r)),

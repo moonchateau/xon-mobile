@@ -9,6 +9,9 @@ import { z } from 'zod';
 const envFile = fileURLToPath(new URL('../.env', import.meta.url));
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 
+// "Today" (daily quest and withdrawal limits, daily missions) means today in Jakarta, wherever the server runs
+process.env.TZ ??= 'Asia/Jakarta';
+
 const Env = z.object({
   DATABASE_URL: z
     .string({ error: 'DATABASE_URL is missing. Copy apps/api/.env.example to apps/api/.env and fill it in.' })

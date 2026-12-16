@@ -11,7 +11,8 @@
     "./reducer": "./src/reducer.ts",
     "./actions": "./src/actions.ts",
     "./selectors": "./src/selectors.ts",
-    "./api": "./src/api.ts"
+    "./api": "./src/api.ts",
+    "./autoCheck": "./src/autoCheck.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

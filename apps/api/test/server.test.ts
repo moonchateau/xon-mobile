@@ -28,11 +28,11 @@ describe('HTTP API', () => {
     expect(res.json()).toEqual({ ok: true, db: 'up' });
   });
 
-  it('GET /v1/quests returns every quest, newest first', async () => {
+  it('GET /v1/quests returns every published quest, newest first', async () => {
     const res = await app.inject({ method: 'GET', url: '/v1/quests' });
     expect(res.statusCode).toBe(200);
     const quests = res.json<Quest[]>();
-    expect(normalise(quests)).toEqual(normalise(data.quests));
+    expect(normalise(quests)).toEqual(normalise(data.quests.filter((q) => ['aktif', 'selesai', 'takedown'].includes(q.status))));
     const created = quests.map((q) => q.createdAt);
     expect(created).toEqual([...created].sort().reverse());
   });

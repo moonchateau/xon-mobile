@@ -19,7 +19,8 @@ npm workspaces. Each app has its own instructions; read them before working ther
   future admin web can all use it. It has no build step: Metro, tsx and esbuild read the `.ts` sources through
   the `exports` map in its `package.json`.
 - The business rules live in `packages/shared/src/reducer.ts` and `selectors.ts`, ported 1:1 from the mockup.
-  `npm run parity` checks them against the mockup's own JS and must stay green.
+  `npm run parity` checks them against the mockup's own JS and must stay green. The API runs this same reducer
+  inside a database transaction (`apps/api/src/rules`), so never write a rule a second time on the server.
 
 ## Commands (from the repo root)
 
@@ -31,4 +32,5 @@ npm run typecheck      # every workspace
 npm run lint           # every workspace that has a linter
 npm test               # every workspace that has tests (API: in-memory Postgres)
 npm run parity         # shared rules vs. the mockup
+npm run test:races -w apps/api   # after touching locks or money: simultaneous requests on real Postgres
 ```
