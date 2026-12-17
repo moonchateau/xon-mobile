@@ -5,7 +5,7 @@
  */
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { KeyRound, ShieldCheck, Smartphone } from 'lucide-react-native';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -29,15 +29,20 @@ export default function Masuk() {
 }
 
 function Login({ role, isNew }: { role: 'player' | 'brand'; isNew: boolean }) {
-  const { api, showToast } = useStore();
+  const { api, attempt, showToast, source } = useStore();
+  const isMock = source.kind === 'mock';
+  /** Where the demo accounts exist: mock data and development servers. */
+  const demo = isMock || source.dev;
   const insets = useSafeAreaInsets();
   const [step, setStep] = useState<Step>('cred');
-  const [phone, setPhone] = useState(isNew ? '' : '812 3456 7890');
+  const [phone, setPhone] = useState(isNew || !demo ? '' : '812 3456 7890');
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('ops@kopisenja.id');
-  const [pass, setPass] = useState('rahasia123');
+  const [email, setEmail] = useState(demo ? 'ops@kopisenja.id' : '');
+  const [pass, setPass] = useState(demo ? 'rahasia123' : '');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
+  const [devCode, setDevCode] = useState('');
+  const [resendIn, waitToResend] = useCountdown();
   const meta = META[role];
   const backToCred = () => {
     setStep('cred');
@@ -45,29 +50,38 @@ function Login({ role, isNew }: { role: 'player' | 'brand'; isNew: boolean }) {
   };
   useHardwareBack(step !== 'cred', backToCred);
 
+  const fullPhone = '0' + phone.replace(/\D/g, '').replace(/^(62|0)/, '');
   const finish = async () => {
     setBusy(true);
-    try {
-      if (role === 'player' && isNew) {
-        await api.registerPlayer({ name: name.trim(), phone: '0' + phone.replace(/\s/g, ''), code });
-        resetTo('/p/minat');
-      } else if (role === 'player') {
-        await api.loginPlayer({ phone: '0' + phone.replace(/\s/g, ''), code });
-        showToast('Selamat datang kembali, Dimas!');
+    if (role === 'player' && isNew) {
+      if (await attempt(api.registerPlayer({ name: name.trim(), phone: fullPhone, code }))) resetTo('/p/minat');
+    } else if (role === 'player') {
+      const done = await attempt(api.loginPlayer({ phone: fullPhone, code }));
+      if (done) {
+        showToast(`Selamat datang kembali, ${done.value.name.split(' ')[0]}!`);
         resetTo(HOME_OF.player);
-      } else {
-        await api.loginBrand({ email: email.trim(), password: pass, code });
-        showToast('Selamat datang, Kopi Senja!');
+      }
+    } else {
+      const done = await attempt(api.loginBrand({ email: email.trim(), password: pass, code }));
+      if (done) {
+        showToast(`Selamat datang, ${done.value.name}!`);
         resetTo(HOME_OF.brand);
       }
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   };
 
-  const sendOtp = () => {
-    api.requestOtp({ phone: '0' + phone.replace(/\s/g, '') });
+  const sendOtp = async () => {
+    const sent = await attempt(api.requestOtp({ phone: fullPhone }));
+    if (!sent) return false;
+    setDevCode(sent.value.devCode ?? '');
+    waitToResend(sent.value.resendAfter ?? 0);
     setStep('otp');
+    return true;
+  };
+  const resendOtp = async () => {
+    setCode('');
+    if (await sendOtp()) showToast('Kode baru dikirim');
   };
 
   return (
@@ -150,15 +164,23 @@ function Login({ role, isNew }: { role: 'player' | 'brand'; isNew: boolean }) {
               Dikirim ke <Txt w={700}>+62 {phone}</Txt>
             </Txt>
             <CodeInput value={code} onChange={setCode} autoFocus />
-            <Txt v="xs" color="muted" center style={styles.mt8}>
-              Demo: masukkan 6 digit angka apa saja
-            </Txt>
+            {isMock || devCode ? (
+              <Txt v="xs" color="muted" center style={styles.mt8}>
+                {isMock ? 'Demo: masukkan 6 digit angka apa saja' : `Server dev, SMS tidak dikirim. Kodenya ${devCode}`}
+              </Txt>
+            ) : null}
             <Button block title={`Verifikasi & ${isNew ? 'Daftar' : 'Masuk'}`} style={styles.mt20} disabled={code.length < 6 || busy} onPress={finish} />
             <Txt v="small" color="muted" center style={styles.mt16}>
               Belum terima kode?{' '}
-              <Txt w={700} color="teal">
-                Kirim ulang (0:42)
-              </Txt>
+              {isMock || resendIn > 0 ? (
+                <Txt w={700} color="teal">
+                  Kirim ulang ({isMock ? '0:42' : `${Math.floor(resendIn / 60)}:${String(resendIn % 60).padStart(2, '0')}`})
+                </Txt>
+              ) : (
+                <Txt w={700} color="teal" onPress={resendOtp}>
+                  Kirim ulang
+                </Txt>
+              )}
             </Txt>
           </>
         ) : null}
@@ -200,9 +222,11 @@ function Login({ role, isNew }: { role: 'player' | 'brand'; isNew: boolean }) {
               Masukkan 6 digit kode dari aplikasi authenticator kamu.
             </Txt>
             <CodeInput value={code} onChange={setCode} autoFocus />
-            <Txt v="xs" color="muted" center style={styles.mt8}>
-              Demo: masukkan 6 digit angka apa saja
-            </Txt>
+            {demo ? (
+              <Txt v="xs" color="muted" center style={styles.mt8}>
+                {isMock ? 'Demo: masukkan 6 digit angka apa saja' : 'Server dev: 000000 juga diterima'}
+              </Txt>
+            ) : null}
             <Button block title="Verifikasi & Masuk" style={styles.mt20} disabled={code.length < 6 || busy} onPress={finish} />
             <View style={[styles.row, styles.mt16]}>
               <Smartphone size={14} color={colors.muted} />
@@ -222,6 +246,18 @@ function Login({ role, isNew }: { role: 'player' | 'brand'; isNew: boolean }) {
       </View>
     </Screen>
   );
+}
+
+/** Seconds left, and how to (re)start it. */
+function useCountdown(): [number, (seconds: number) => void] {
+  const [left, setLeft] = useState(0);
+  const running = left > 0;
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => setLeft((n) => Math.max(0, n - 1)), 1000);
+    return () => clearInterval(t);
+  }, [running]);
+  return [left, setLeft];
 }
 
 const styles = StyleSheet.create({

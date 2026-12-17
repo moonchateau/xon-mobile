@@ -30,7 +30,7 @@ const ICONS: Record<NotifIcon, [IconComponent, string, string]> = {
 };
 
 export function Notifikasi({ role }: { role: Role }) {
-  const { state, api } = useStore();
+  const { state, api, attempt } = useStore();
   const to = role === 'player' ? state.auth.playerId : role === 'brand' ? state.auth.brandId : 'admin';
   const list = state.notifs.filter((n) => n.role === role && n.to === to).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   const unread = list.filter((n) => !n.read).length;
@@ -42,7 +42,7 @@ export function Notifikasi({ role }: { role: Role }) {
         <TopBar
           title="Notifikasi"
           variant="surface"
-          right={unread > 0 && to ? <Button title="Tandai dibaca" variant="soft" size="sm" icon={CheckCheck} iconSize={15} onPress={() => api.readNotifs({ role, to })} /> : null}
+          right={unread > 0 && to ? <Button title="Tandai dibaca" variant="soft" size="sm" icon={CheckCheck} iconSize={15} onPress={() => attempt(api.readNotifs({ role, to }), { block: false })} /> : null}
         />
       }>
       {list.length === 0 ? (
@@ -56,7 +56,7 @@ export function Notifikasi({ role }: { role: Role }) {
               accessibilityRole="button"
               style={[styles.item, !n.read && styles.unread]}
               onPress={() => {
-                api.readNotif({ id: n.id });
+                attempt(api.readNotif({ id: n.id }), { block: false });
                 if (n.link) router.push(n.link as Href);
               }}>
               <ListIc icon={icon} bg={bg} color={c} iconSize={19} />

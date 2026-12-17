@@ -24,7 +24,7 @@ const ORDER: Record<string, number> = { ditinjau: 0, sengketa: 1, ditolak: 2, be
 
 export default function KelolaQuest() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { api, showToast } = useStore();
+  const { api, attempt, showToast } = useStore();
   const { brand, brandId } = useMe();
   const { quest: getQuest, participantsOf, filled, playerOf } = useQuestHelpers();
   const [filter, setFilter] = useState<FilterId>('semua');
@@ -54,8 +54,9 @@ export default function KelolaQuest() {
   const toReview = by(['ditinjau']);
 
   const close = async () => {
-    await api.closeQuest({ questId: q.id });
+    const done = await attempt(api.closeQuest({ questId: q.id }));
     setCloseSheet(false);
+    if (!done) return;
     showToast('Quest ditutup & sisa escrow dikembalikan');
   };
 

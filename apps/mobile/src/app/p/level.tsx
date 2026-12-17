@@ -14,7 +14,7 @@ import { colors } from '@/theme/tokens';
 import { ribuan } from '@xon/shared/format';
 
 export default function Level() {
-  const { state, api, showToast } = useStore();
+  const { state, api, attempt, showToast } = useStore();
   const { player, playerId } = useMe();
   const { brandOf } = useQuestHelpers();
   const lvl = levelOf(player.xp);
@@ -203,7 +203,7 @@ export default function Level() {
                 highlight={player.titleBadge === b.id ? 'teal' : undefined}
                 onPress={() => {
                   if (!owned) return showToast(`Terkunci: ${b.desc}`, 'info');
-                  api.setTitleBadge({ playerId, badge: b.id });
+                  attempt(api.setTitleBadge({ playerId, badge: b.id }), { block: false });
                   showToast(`"${b.name}" jadi title di profilmu`);
                 }}
               />

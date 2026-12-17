@@ -5,10 +5,10 @@
  * payload minus `type`. Where the mockup generated ids in the screen
  * (`uid('p')` …), the API returns them instead, as a server would.
  *
- * Today `createLocalApi` implements this against the in-memory reducer. A
- * backend client implements the same interface: call the endpoint, then
- * update the local store from the response (or dispatch `HYDRATE` with a fresh
- * snapshot), so screens don't change.
+ * Two implementations: the app's `createLocalApi` (mock data, in-memory reducer) and
+ * `createServerClient` in client.ts (apps/api). Both leave the result in the store, so
+ * screens don't know which one they talk to. A method rejects when it didn't work,
+ * with an `ApiError` whose message can be shown.
  */
 import type { AiAssist, AutoChecks, Proof, Quest } from './types';
 import type { Action } from './actions';
@@ -16,17 +16,31 @@ import type { Action } from './actions';
 /** Payload of an action, without its `type`. */
 export type Payload<T extends Action['type']> = Omit<Extract<Action, { type: T }>, 'type'>;
 
+export type OtpSent = {
+  /** Seconds until another code can be asked for. Not in mock mode. */
+  resendAfter?: number;
+  /** The code itself, from a development server. */
+  devCode?: string;
+};
+
+/** The secret an authenticator app holds, with a code it showed for it. */
+export type Totp = { secret: string; code: string };
+
 export interface XonApi {
   /* ---------- Session ---------- */
   completeOnboarding(): Promise<void>;
   /** Send an OTP by SMS/WhatsApp. */
-  requestOtp(input: { phone: string }): Promise<void>;
+  requestOtp(input: { phone: string }): Promise<OtpSent>;
   /** Existing player: phone + OTP. */
-  loginPlayer(input: { phone: string; code: string }): Promise<{ playerId: string }>;
+  loginPlayer(input: { phone: string; code: string }): Promise<{ playerId: string; name: string }>;
   /** New player: phone + OTP + name. */
   registerPlayer(input: { name: string; phone: string; code: string }): Promise<{ playerId: string }>;
   /** Brand: email + password + 2FA code. */
-  loginBrand(input: { email: string; password: string; code: string }): Promise<{ brandId: string }>;
+  loginBrand(input: { email: string; password: string; code: string }): Promise<{ brandId: string; name: string }>;
+  /** While registering a brand: a new secret for its authenticator app, and the link that adds it there. */
+  setupTwoFA(input: { email: string }): Promise<{ secret: string; url: string }>;
+  /** Does the authenticator app show the right code? */
+  checkTwoFA(input: Totp): Promise<void>;
   logout(): Promise<void>;
 
   /* ---------- Player ---------- */
@@ -46,7 +60,7 @@ export interface XonApi {
   setTarget(input: Payload<'SET_TARGET'>): Promise<void>;
 
   /* ---------- Brand ---------- */
-  registerBrand(input: { brand: Omit<Payload<'REGISTER_BRAND'>['brand'], 'id'> }): Promise<{ brandId: string }>;
+  registerBrand(input: { brand: Omit<Payload<'REGISTER_BRAND'>['brand'], 'id'>; login: { password: string; totp: Totp } }): Promise<{ brandId: string }>;
   updateBrand(input: Payload<'UPDATE_BRAND'>): Promise<void>;
   /** Create (no `id`) or update a quest. Publishing funds escrow + the 5% fee. */
   saveQuest(input: { quest: Omit<Quest, 'id'> & { id?: string } }): Promise<{ questId: string }>;
@@ -68,24 +82,24 @@ export interface XonApi {
  * these from the hidden dev menu, to simulate an admin acting.
  */
 export interface AdminSimulator {
-  kybDecision(input: Payload<'KYB_DECISION'>): void;
-  kycDecision(input: Payload<'KYC_DECISION'>): void;
-  questDecision(input: Payload<'QUEST_DECISION'>): void;
-  takedownQuest(input: Payload<'TAKEDOWN_QUEST'>): void;
-  dismissReports(input: Payload<'DISMISS_REPORTS'>): void;
-  resolveDispute(input: Payload<'RESOLVE_DISPUTE'>): void;
-  fraudAction(input: Payload<'FRAUD_ACTION'>): void;
-  appealDecision(input: Payload<'APPEAL_DECISION'>): void;
+  kybDecision(input: Payload<'KYB_DECISION'>): Promise<void>;
+  kycDecision(input: Payload<'KYC_DECISION'>): Promise<void>;
+  questDecision(input: Payload<'QUEST_DECISION'>): Promise<void>;
+  takedownQuest(input: Payload<'TAKEDOWN_QUEST'>): Promise<void>;
+  dismissReports(input: Payload<'DISMISS_REPORTS'>): Promise<void>;
+  resolveDispute(input: Payload<'RESOLVE_DISPUTE'>): Promise<void>;
+  fraudAction(input: Payload<'FRAUD_ACTION'>): Promise<void>;
+  appealDecision(input: Payload<'APPEAL_DECISION'>): Promise<void>;
 }
 
-/** Demo-only controls (the mockup's Panel Demo), used by the dev menu. */
+/** Demo-only controls (the mockup's Panel Demo), used by the dev menu. With the server, only a development server allows them. */
 export interface DemoControls {
-  switchRole(input: Payload<'SWITCH_ROLE'>): void;
-  useDemoAccounts(): void;
+  switchRole(input: Payload<'SWITCH_ROLE'>): Promise<void>;
+  useDemoAccounts(): Promise<void>;
   /** Back to the splash, logged out; data kept. */
-  restart(): void;
-  /** Fresh seed data; keeps you logged in as the demo accounts. */
-  reset(): void;
+  restart(): Promise<void>;
+  /** Fresh seed data; keeps you logged in as the demo accounts. Mock mode only. */
+  reset(): Promise<void>;
   /** Run the 48-hour auto-approve now (normally a server job). */
-  runAutoApprove(): void;
+  runAutoApprove(): Promise<void>;
 }

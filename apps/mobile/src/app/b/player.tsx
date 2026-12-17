@@ -18,7 +18,7 @@ const PERKS = ['Filter player: kota, level, rating, badge & minat', 'Undang play
 
 export default function CariPlayer() {
   const { brand, brandId } = useMe();
-  const { state, api, showToast } = useStore();
+  const { state, api, attempt, showToast } = useStore();
   const { filled } = useQuestHelpers();
   const [city, setCity] = useState('');
   const [level, setLevel] = useState(0);
@@ -129,8 +129,7 @@ export default function CariPlayer() {
         onClose={() => setSel(null)}
         onInvite={async (q) => {
           if (!player) return;
-          await api.invitePlayer({ questId: q.id, playerId: player.id });
-          showToast('Undangan terkirim');
+          if (await attempt(api.invitePlayer({ questId: q.id, playerId: player.id }))) showToast('Undangan terkirim');
         }}
       />
     </Screen>

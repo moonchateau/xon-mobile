@@ -6,18 +6,20 @@
  *   `getState()` is current right after a dispatch — the API layer needs that.
  * - Storage is AsyncStorage (async): the provider hydrates first and
  *   `useStoreReady()` tells the root layout when to hide the splash.
- * - Screens change data through `api` (XonApi), not `dispatch`. The admin
- *   simulator and demo controls are separate and only used by the dev menu.
+ * - Screens change data through `api` (XonApi), not `dispatch`, wrapped in
+ *   `attempt` where it matters whether it worked. The admin simulator and demo
+ *   controls are separate and only used by the dev menu.
+ * - Behind the store is mock data or the server (backend.ts), by data source.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { AppState as RNAppState } from 'react-native';
 
 import type { AppState, Role } from '@xon/shared/types';
-import { services as simulated, servicesFor, type Services } from '@/services';
+import { servicesFor, type Services } from '@/services';
+import { useDataSource, type DataSource } from '@/services/dataSource';
 import { useDeviceMode } from '@/services/deviceMode';
-import { createAdminSimulator, createDemoControls, createLocalApi } from '@/services/api/local';
 import type { AdminSimulator, DemoControls, XonApi } from '@xon/shared/api';
-import { loadState, saveState } from './persist';
+import { ApiError } from '@xon/shared/client';
+import { createMockBackend, createServerBackend, type Backend } from './backend';
 import { seed } from '@xon/shared/reducer';
 import {
   selectAdminStats,
@@ -33,9 +35,8 @@ import { createStore } from './store';
 export type ToastKind = 'success' | 'info' | 'error';
 export type Toast = { msg: string; kind: ToastKind; key: number };
 
-const SAVE_DEBOUNCE_MS = 250;
-const AUTO_APPROVE_EVERY_MS = 60000;
 const TOAST_MS = 2600;
+const MOCK: DataSource = { kind: 'mock', url: '', dev: false };
 
 /* ---------- Provider ---------- */
 
@@ -47,6 +48,19 @@ type StoreValue = {
   services: Services;
   toast: Toast | null;
   showToast: (msg: string, kind?: ToastKind) => void;
+  /**
+   * Wait for an api call. When it fails, the reason is shown as a toast and the
+   * answer is null: `const done = await attempt(api.takeQuest(…)); if (!done) return;`
+   * Meanwhile the screen doesn't take taps, so nothing is sent twice; `block: false`
+   * is for small things that don't need waiting for.
+   */
+  attempt: <T>(job: Promise<T>, opts?: { block?: boolean }) => Promise<{ value: T } | null>;
+  /** An `attempt` is waiting for the server. */
+  busy: boolean;
+  source: DataSource;
+  /** The server didn't answer the last request. */
+  offline: boolean;
+  adminState: Backend['adminState'];
   ready: boolean;
 };
 
@@ -55,53 +69,10 @@ const StoreCtx = createContext<StoreValue | null>(null);
 export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [store] = useState(() => createStore(seed()));
   const state = useSyncExternalStore(store.subscribe, store.getState, store.getState);
-  const [ready, setReady] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-
-  // Hydrate once: stored data if any, otherwise keep the fresh seed.
-  useEffect(() => {
-    let alive = true;
-    loadState().then((stored) => {
-      if (!alive) return;
-      if (stored) store.dispatch({ type: 'HYDRATE', state: stored });
-      setReady(true);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [store]);
-
-  // Persist after changes (debounced), and immediately when the app is backgrounded.
-  useEffect(() => {
-    if (!ready) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const unsub = store.subscribe(() => {
-      clearTimeout(timer);
-      timer = setTimeout(() => saveState(store.getState()), SAVE_DEBOUNCE_MS);
-    });
-    const sub = RNAppState.addEventListener('change', (s) => {
-      if (s !== 'active') {
-        clearTimeout(timer);
-        saveState(store.getState());
-      }
-    });
-    saveState(store.getState());
-    return () => {
-      clearTimeout(timer);
-      unsub();
-      sub.remove();
-    };
-  }, [store, ready]);
-
-  // Proof not reviewed within 48 h with clean checks passes automatically
-  // (on open and every minute) — a server job once there is a backend.
-  useEffect(() => {
-    if (!ready) return;
-    store.dispatch({ type: 'AUTO_APPROVE_DUE' });
-    const t = setInterval(() => store.dispatch({ type: 'AUTO_APPROVE_DUE' }), AUTO_APPROVE_EVERY_MS);
-    return () => clearInterval(t);
-  }, [store, ready]);
+  const [pending, setPending] = useState(0);
+  const [offline, setOffline] = useState(false);
 
   const showToast = useCallback((msg: string, kind: ToastKind = 'success') => {
     clearTimeout(toastTimer.current);
@@ -109,15 +80,56 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     toastTimer.current = setTimeout(() => setToast(null), TOAST_MS);
   }, []);
 
-  const api = useMemo(() => createLocalApi({ dispatch: store.dispatch, getState: store.getState, autoCheck: simulated.autoCheck }), [store]);
-  const admin = useMemo(() => createAdminSimulator(store.dispatch), [store]);
-  const demo = useMemo(() => createDemoControls(store.dispatch), [store]);
+  const stored = useDataSource(); // null until read from storage
+  const source = stored ?? MOCK;
+  const backend = useMemo(
+    () => (source.kind === 'server' ? createServerBackend(store, source) : createMockBackend(store)),
+    [store, source],
+  );
+
+  // Open the backend: its stored data goes into the store. Again when the data source changes.
+  const [opened, setOpened] = useState<Backend | null>(null);
+  const ready = !!stored && opened === backend;
+  useEffect(() => {
+    if (!stored) return;
+    let alive = true;
+    let stop: (() => void) | undefined;
+    backend.open().then(() => {
+      if (!alive) return;
+      stop = backend.start({ onExpired: (m) => showToast(m, 'error'), onOffline: setOffline });
+      setOpened(backend);
+    });
+    return () => {
+      alive = false;
+      stop?.();
+    };
+  }, [backend, stored, showToast]);
+
+  const isServer = source.kind === 'server';
+  const attempt = useCallback<StoreValue['attempt']>(
+    async (job, { block = true } = {}) => {
+      const blocking = block && isServer; // mock data answers at once
+      if (blocking) setPending((n) => n + 1);
+      try {
+        return { value: await job };
+      } catch (e) {
+        if (!(e instanceof ApiError)) console.error(e);
+        showToast(e instanceof ApiError ? e.message : 'Terjadi kesalahan. Coba lagi.', 'error');
+        return null;
+      } finally {
+        if (blocking) setPending((n) => n - 1);
+      }
+    },
+    [isServer, showToast],
+  );
+
   const mode = useDeviceMode();
   const services = useMemo(() => servicesFor(mode), [mode]);
+  const busy = pending > 0;
 
   const value = useMemo<StoreValue>(
-    () => ({ state, api, admin, demo, services, toast, showToast, ready }),
-    [state, api, admin, demo, services, toast, showToast, ready],
+    () => ({ state, api: backend.api, admin: backend.admin, demo: backend.demo, adminState: backend.adminState, services, toast, showToast, attempt, busy, source, offline, ready }),
+    [state, backend, services, toast, showToast, attempt, busy, source, offline, ready],
   );
   return <StoreCtx.Provider value={value}>{children}</StoreCtx.Provider>;
 }
@@ -162,10 +174,37 @@ export function useBrandSubmissions(brandId?: string) {
   return useMemo(() => selectBrandSubmissions(state, brandId), [state, brandId]);
 }
 
-/** Admin queues — used by the dev menu to simulate admin decisions. */
+/** Admin queues in the app's own data (mock mode has everything there). */
 export function useAdminStats() {
   const { state } = useStore();
   return useMemo(() => selectAdminStats(state), [state]);
+}
+
+/**
+ * Everything an admin sees, for the dev menu's simulator. On the server that's more
+ * than the app holds, so it's fetched; `reload` after a decision.
+ */
+export function useAdminView() {
+  const { state, source, adminState } = useStore();
+  const [fetched, setFetched] = useState<AppState | null>(null);
+  const [error, setError] = useState('');
+  const remote = source.kind === 'server';
+  const reload = useCallback(async () => {
+    if (!remote) return;
+    await adminState().then(
+      (s) => {
+        setFetched(s);
+        setError('');
+      },
+      (e: unknown) => setError(e instanceof ApiError ? e.message : String(e)),
+    );
+  }, [remote, adminState]);
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+  const all = remote ? fetched : state;
+  const stats = useMemo(() => selectAdminStats(all ?? state), [all, state]);
+  return { all: all ?? state, stats, error, reload };
 }
 
 export function useUnread(role: Role) {

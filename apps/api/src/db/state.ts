@@ -8,7 +8,6 @@ import { asc } from 'drizzle-orm';
 import { DEMO_PLAYER } from '@xon/shared/mock';
 import type {
   AdminLogEntry,
-  AppState,
   Brand,
   BrandTx,
   Dispute,
@@ -20,6 +19,7 @@ import type {
   Quest,
   Report,
   SavingTarget,
+  Snapshot,
   Withdrawal,
 } from '@xon/shared/types';
 
@@ -28,7 +28,7 @@ import { completedToday, loadDailies } from './dailies';
 import { fromRow, toRow } from './mappers';
 import * as t from './schema';
 
-export type DataState = Omit<AppState, 'auth'>;
+export type DataState = Snapshot;
 
 /**
  * Delete order respects foreign keys (children first). Every table must appear

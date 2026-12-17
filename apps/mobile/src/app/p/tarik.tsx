@@ -12,7 +12,7 @@ import { colors } from '@/theme/tokens';
 import { angka, ribuan, rupiah } from '@xon/shared/format';
 
 export default function TarikSaldo() {
-  const { api, showToast } = useStore();
+  const { api, attempt, showToast } = useStore();
   const { player, playerId } = useMe();
   const { balance, withdrawnToday } = usePlayerFinance();
   const wallets = player.wallets || [];
@@ -42,7 +42,8 @@ export default function TarikSaldo() {
   const submit = async () => {
     if (!m || busy) return;
     setBusy(true);
-    await api.withdraw({ playerId, amount, bank: `${m.label} ${m.sub}` });
+    const done = await attempt(api.withdraw({ playerId, amount, bank: `${m.label} ${m.sub}` }));
+    if (!done) return setBusy(false);
     showSuccess({
       emoji: '💸',
       title: 'Penarikan diproses!',

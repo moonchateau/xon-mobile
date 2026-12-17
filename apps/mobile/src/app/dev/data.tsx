@@ -42,7 +42,7 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
 
 export default function DataInspector() {
   const insets = useSafeAreaInsets();
-  const { state, api, demo, showToast } = useStore();
+  const { state, api, attempt, demo, showToast } = useStore();
   const { player, brand } = useMe();
   const pf = usePlayerFinance();
   const bf = useBrandFinance();
@@ -66,7 +66,8 @@ export default function DataInspector() {
     try {
       // Template-only fields (its own id, emoji, name) aren't part of a quest.
       const { id: templateId, emoji: _emoji, name: _name, ...t } = TEMPLATES[0];
-      await api.loginBrand({ email: 'ops@kopisenja.id', password: 'rahasia123', code: '123456' });
+      // 000000 also works on a development server
+      await api.loginBrand({ email: 'ops@kopisenja.id', password: 'rahasia123', code: '000000' });
       const { questId } = await api.saveQuest({
         quest: {
           ...t,
@@ -87,7 +88,8 @@ export default function DataInspector() {
         },
       });
       out.push(`1. Brand membuat quest ${questId} (escrow ${rupiah(t.slots * t.reward)})`);
-      await api.loginPlayer({ phone: '0812 3456 7890', code: '123456' });
+      const { devCode = '000000' } = await api.requestOtp({ phone: '081234567890' });
+      await api.loginPlayer({ phone: '081234567890', code: devCode });
       const { pid } = await api.takeQuest({ questId, playerId: 'w1' });
       out.push(`2. Dimas mengambil quest → ${pid}`);
       for (let i = 0; i < t.objectives.length; i++) await api.toggleObjective({ pid, index: i });
@@ -155,8 +157,8 @@ export default function DataInspector() {
 
       <Button title={busy ? 'Menjalankan…' : 'Jalankan alur demo'} block disabled={busy} onPress={runDemoFlow} />
       <ButtonRow>
-        <Button title="Auto-approve 48 jam" variant="softTeal" size="sm" onPress={() => (demo.runAutoApprove(), showToast('Auto-approve dijalankan', 'info'))} />
-        <Button title="Reset data" variant="dangerSoft" size="sm" onPress={() => (demo.reset(), setLog([]), showToast('Data demo sudah direset'))} />
+        <Button title="Auto-approve 48 jam" variant="softTeal" size="sm" onPress={async () => (await attempt(demo.runAutoApprove())) && showToast('Auto-approve dijalankan', 'info')} />
+        <Button title="Reset data" variant="dangerSoft" size="sm" onPress={async () => (await attempt(demo.reset())) && (setLog([]), showToast('Data demo sudah direset'))} />
       </ButtonRow>
 
       {log.length ? (

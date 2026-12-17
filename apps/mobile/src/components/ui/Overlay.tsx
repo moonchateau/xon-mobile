@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Animated, Easing, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Animated, Easing, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
 import { CheckCircle2, Info, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -66,7 +66,8 @@ function SheetBody({ onClose, title, subtitle, children }: { onClose: () => void
           </ScrollView>
         </Animated.View>
       </KeyboardAvoidingView>
-      {/* The sheet is a separate native window, so toasts raised from it are drawn here too. */}
+      {/* The sheet is a separate native window, so these are drawn here too. */}
+      <BusyHost />
       <ToastHost />
     </View>
   );
@@ -109,6 +110,41 @@ function RisingToast({ msg, kind, top }: { msg: string; kind: ToastKind; top: nu
       style={[styles.toastPos, { top, opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }] }]}>
       <ToastView msg={msg} kind={kind} />
     </Animated.View>
+  );
+}
+
+const SHOW_SPINNER_MS = 400;
+
+/** While an `attempt` waits for the server: takes the taps, and shows a spinner when it takes a while. */
+export function BusyHost() {
+  const { busy } = useStore();
+  return busy ? <Waiting /> : null;
+}
+
+function Waiting() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), SHOW_SPINNER_MS);
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <View style={[StyleSheet.absoluteFill, styles.waiting, slow && styles.backdrop]} accessibilityLabel="Memproses" accessibilityRole="progressbar">
+      {slow ? <ActivityIndicator size="large" color={colors.primary} /> : null}
+    </View>
+  );
+}
+
+/** A small note above the tab bar while the server can't be reached: what's on screen may be old. */
+export function OfflineBar() {
+  const { offline, state } = useStore();
+  const insets = useSafeAreaInsets();
+  if (!offline || !state.auth.loggedIn) return null;
+  return (
+    <View pointerEvents="none" style={[styles.offline, { bottom: insets.bottom + 88 }]}>
+      <Txt v="xs" w={700} color="danger" center>
+        Tidak terhubung ke server · menampilkan data terakhir
+      </Txt>
+    </View>
   );
 }
 
@@ -156,6 +192,8 @@ function Piece({ left, delay, dur, color }: { left: number; delay: number; dur: 
 }
 
 const styles = StyleSheet.create({
+  waiting: { alignItems: 'center', justifyContent: 'center', zIndex: 60 },
+  offline: { position: 'absolute', alignSelf: 'center', paddingVertical: 6, paddingHorizontal: 12, borderRadius: 999, backgroundColor: colors.page, borderWidth: 1, borderColor: colors.danger, zIndex: 50 },
   backdrop: { backgroundColor: colors.backdrop },
   kav: { flex: 1, justifyContent: 'flex-end' },
   sheet: {

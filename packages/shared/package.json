@@ -12,6 +12,7 @@
     "./actions": "./src/actions.ts",
     "./selectors": "./src/selectors.ts",
     "./api": "./src/api.ts",
+    "./client": "./src/client.ts",
     "./autoCheck": "./src/autoCheck.ts",
     "./changes": "./src/changes.ts"
   },

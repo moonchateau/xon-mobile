@@ -1,6 +1,7 @@
 /** `npm run dev` / `npm start`: the API server. */
 import { loadConfig } from './config';
 import { connect } from './db/client';
+import { runAutoApprove } from './rules/engine';
 import { buildServer } from './server';
 
 const config = loadConfig();
@@ -19,8 +20,15 @@ const app = await buildServer({
   },
 });
 
+// Work nobody reviewed within 48 hours. Safe to run twice at once (each is checked again
+// on the locked row). Phase 5 moves this to a job queue, with the other timed jobs.
+const AUTO_APPROVE_EVERY_MS = 60_000;
+const autoApprove = () => runAutoApprove(db).catch((e: unknown) => app.log.error(e, 'auto-approve failed'));
+const timer = setInterval(autoApprove, AUTO_APPROVE_EVERY_MS);
+
 const shutdown = async (signal: string) => {
   app.log.info(`${signal} received, shutting down`);
+  clearInterval(timer);
   await app.close();
   await close();
   process.exit(0);
@@ -29,4 +37,5 @@ process.on('SIGINT', () => void shutdown('SIGINT'));
 process.on('SIGTERM', () => void shutdown('SIGTERM'));
 
 await app.listen({ host: config.HOST, port: config.PORT });
+void autoApprove();
 if (dev) app.log.warn('Development mode: anyone who can reach this server can act as any account (x-dev-actor header)');

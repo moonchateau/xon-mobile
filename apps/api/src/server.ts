@@ -20,6 +20,7 @@ import { notificationRoutes } from './routes/notifications';
 import { participationRoutes, simulatedProofRoutes } from './routes/participations';
 import { playerRoutes, simulatedPlayerRoutes } from './routes/players';
 import { questRoutes } from './routes/quests';
+import { snapshotRoutes } from './routes/snapshot';
 
 export type ServerOptions = {
   db: Db;
@@ -41,7 +42,9 @@ export async function buildServer({ db, corsOrigins = [], logger = false, dev = 
   await app.register(cors, { origin: corsOrigins, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] });
 
   app.decorateRequest('actor', null);
-  app.addHook('onRequest', async (req) => {
+  app.addHook('onRequest', async (req, reply) => {
+    // Answers depend on who asks and hold private data: no phone or proxy should keep a copy
+    void reply.header('cache-control', 'no-store');
     const token = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1];
     const devActor = req.headers[DEV_ACTOR_HEADER];
     if (token) {
@@ -69,13 +72,14 @@ export async function buildServer({ db, corsOrigins = [], logger = false, dev = 
   app.get('/health', async (_req, reply) => {
     try {
       await db.execute(sql`select 1`);
-      return { ok: true, db: 'up' };
+      // The app's login screen offers the demo accounts when this is a development server
+      return { ok: true, db: 'up', ...(dev && { dev }) };
     } catch {
       return reply.status(503).send({ ok: false, db: 'down' });
     }
   });
 
-  const routes = [questRoutes, participationRoutes, playerRoutes, brandRoutes, adminRoutes, notificationRoutes];
+  const routes = [questRoutes, participationRoutes, playerRoutes, brandRoutes, adminRoutes, notificationRoutes, snapshotRoutes];
   if (dev) routes.push(simulatedProofRoutes, simulatedPlayerRoutes, simulatedBrandRoutes, devRoutes);
   await app.register(authRoutes(db, { dev, sms: sms ?? (dev ? simulatedSms(app.log) : undefined) }), { prefix: '/v1' });
   for (const r of routes) await app.register(r(db), { prefix: '/v1' });

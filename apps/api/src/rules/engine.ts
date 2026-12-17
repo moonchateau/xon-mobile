@@ -47,7 +47,7 @@ export function executeTrusted(db: Db, action: ServerAction): Promise<void> {
 /**
  * Approve all work whose 48-hour review window has passed and whose automatic
  * checks are clean. One transaction each, so one failure doesn't hold up the
- * rest. Returns how many were due. Phase 5 runs this on a timer.
+ * rest. Returns how many were due. index.ts runs this every minute.
  */
 export async function runAutoApprove(db: Db): Promise<number> {
   const due = await db

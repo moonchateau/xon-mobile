@@ -65,8 +65,12 @@ export async function checkCredential(db: Db, role: Credential['role'], login: {
   return found;
 }
 
-/** Does the authenticator app show the right code for a secret that isn't stored yet? */
-export function confirmTotp(secret: string, code: string, dev: boolean): void {
+/**
+ * Does the authenticator app show the right code for a secret that isn't stored yet?
+ * While registering, `late` lets the code checked in one step still count in the last
+ * one. That gives nothing away: whoever registers knows the secret anyway.
+ */
+export function confirmTotp(secret: string, code: string, dev: boolean, late?: number): void {
   if (dev && code === DEV_2FA_CODE) return;
-  if (matchTotp(secret, code) === null) throw refuse('wrong_code', 'Kode authenticator salah');
+  if (matchTotp(secret, code, late) === null) throw refuse('wrong_code', 'Kode authenticator salah');
 }

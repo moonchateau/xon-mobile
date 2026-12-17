@@ -92,7 +92,7 @@ function KycStatus({ player }: { player: Player }) {
 }
 
 export default function Kyc() {
-  const { api, services } = useStore();
+  const { api, attempt, services } = useStore();
   const { player, playerId } = useMe();
   const live = services.mode === 'asli';
   const [step, setStep] = useState(-1); // -1 intro, 0..3 langkah, 4 hasil
@@ -166,6 +166,13 @@ export default function Kyc() {
     setAcctCheck('done');
   };
 
+  /** Back to the form when it couldn't be saved. */
+  const send = async (kyc: Parameters<typeof api.setKyc>[0]['kyc']) => {
+    const from = step;
+    if (await attempt(api.setKyc({ playerId, kyc }))) return;
+    setResult(null);
+    setStep(from);
+  };
   const finish = async () => {
     const digits = nik.replace(/\s/g, '');
     const kyc = {
@@ -180,12 +187,12 @@ export default function Kyc() {
     // Show the result first, so the status view never flashes in between.
     setResult('lolos');
     setStep(4);
-    await api.setKyc({ playerId, kyc });
+    await send(kyc);
   };
   const reject = async () => {
     setResult('ditolak');
     setStep(4);
-    await api.setKyc({ playerId, kyc: { status: 'ditolak', name: fullName, dob, note: `Usia ${age} tahun. Usia minimal ${RULES.minAge} tahun.` } });
+    await send({ status: 'ditolak', name: fullName, dob, note: `Usia ${age} tahun. Usia minimal ${RULES.minAge} tahun.` });
   };
 
   /* ---------- Hasil ---------- */

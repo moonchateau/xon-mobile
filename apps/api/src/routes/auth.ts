@@ -27,7 +27,11 @@ const PlayerLogin = z.object({ otpId: text(60).min(1), code });
 const PlayerRegister = PlayerLogin.extend({ name: text(80).min(1) });
 const EmailLogin = z.object({ email, password: z.string().max(200), code });
 const TwoFaSetup = z.object({ email });
-const BrandRegister = BrandProfile.extend({ password, totp: z.object({ secret: z.string().regex(/^[A-Z2-7]{32}$/), code }) });
+const Totp = z.object({ secret: z.string().regex(/^[A-Z2-7]{32}$/), code });
+const BrandRegister = BrandProfile.extend({ password, totp: Totp });
+
+/** How old the authenticator code may be when the registration is sent, in steps of 30 seconds. */
+const REGISTER_LATE = 2 * 60;
 
 export const authRoutes =
   (db: Db, { dev, sms }: { dev: boolean; sms?: SmsSender }): FastifyPluginAsync =>
@@ -86,11 +90,18 @@ export const authRoutes =
       return { secret, url: totpUrl(secret, body.email) };
     });
 
+    /** Is the authenticator app set up right? Tells right away, instead of at the end of registering. */
+    app.post('/auth/brand/2fa-check', async (req, reply) => {
+      const { secret, code: shown } = Totp.parse(req.body);
+      confirmTotp(secret, shown, dev);
+      return reply.status(204).send();
+    });
+
     /** New brand, into the admin's KYB queue. */
     app.post('/auth/brand/register', async (req, reply) => {
       const { password: pass, totp, ...profile } = BrandRegister.parse(req.body);
       await limit(db, `register-ip:${req.ip}`, 20, 3600);
-      confirmTotp(totp.secret, totp.code, dev);
+      confirmTotp(totp.secret, totp.code, dev, REGISTER_LATE);
       if (await emailTaken(db, profile.email)) throw refuse('email_taken', 'Email ini sudah terdaftar');
 
       const brandId = newId('b');

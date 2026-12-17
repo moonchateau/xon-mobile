@@ -52,11 +52,11 @@ export function totpCode(secret: string, step = totpStep()): string {
   return String(n % 1_000_000).padStart(6, '0');
 }
 
-/** The time step this code belongs to, or null if it's wrong. One step early or late is fine (phone clocks drift). */
-export function matchTotp(secret: string, code: string): number | null {
+/** The time step this code belongs to, or null if it's wrong. One step early or late is fine (phone clocks drift); `late` allows older ones. */
+export function matchTotp(secret: string, code: string, late = 1): number | null {
   const given = Buffer.from(code);
   let match: number | null = null;
-  for (const step of [totpStep() - 1, totpStep(), totpStep() + 1]) {
+  for (let step = totpStep() - late; step <= totpStep() + 1; step++) {
     const expected = Buffer.from(totpCode(secret, step));
     if (given.length === expected.length && timingSafeEqual(given, expected)) match = step;
   }

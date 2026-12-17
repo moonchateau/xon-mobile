@@ -14,7 +14,9 @@ import { tanggal } from '@xon/shared/format';
 const go = (to: string) => router.push(to as Href);
 
 export default function BrandProfil() {
-  const { state, api, demo, showToast } = useStore();
+  const { state, api, attempt, demo, source, showToast } = useStore();
+  /** Switching accounts needs mock data or a development server; only mock data can start over from here. */
+  const isMock = source.kind === 'mock';
   const { brand, brandId } = useMe();
   const subs = useBrandSubmissions();
   const { playerOf } = useQuestHelpers();
@@ -160,26 +162,29 @@ export default function BrandProfil() {
           <MenuItem icon={HelpCircle} label="Pusat Bantuan" onPress={soon} />
         </MenuGroup>
 
-        <SectionHead title="Mode Demo" />
+        <SectionHead title={isMock || source.dev ? 'Mode Demo' : 'Sesi'} />
         <MenuGroup>
-          <MenuItem
-            icon={Repeat}
-            label="Ganti ke Mode Player"
-            bg="primary50"
-            color="primary"
-            onPress={() => {
-              demo.switchRole({ role: 'player' });
-              resetTo(HOME_OF.player);
-            }}
-          />
-          <MenuItem
-            icon={RefreshCw}
-            label="Reset Data Demo"
-            onPress={() => {
-              demo.reset();
-              showToast('Data demo sudah direset');
-            }}
-          />
+          {isMock || source.dev ? (
+            <MenuItem
+              icon={Repeat}
+              label="Ganti ke Mode Player"
+              bg="primary50"
+              color="primary"
+              onPress={async () => {
+                if (await attempt(demo.switchRole({ role: 'player' }))) resetTo(HOME_OF.player);
+              }}
+            />
+          ) : null}
+          {isMock ? (
+            <MenuItem
+              icon={RefreshCw}
+              label="Reset Data Demo"
+              onPress={() => {
+                demo.reset();
+                showToast('Data demo sudah direset');
+              }}
+            />
+          ) : null}
           <MenuItem
             icon={LogOut}
             label="Keluar"

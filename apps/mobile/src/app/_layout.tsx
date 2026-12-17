@@ -3,10 +3,10 @@ import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 
 import { DevGesture } from '@/components/dev/DevTrigger';
-import { ToastHost } from '@/components/ui/Overlay';
+import { BusyHost, OfflineBar, ToastHost } from '@/components/ui/Overlay';
 import { AppStoreProvider, useStoreReady } from '@/store/AppStore';
 import { fontAssets } from '@/theme/fonts';
 import { colors } from '@/theme/tokens';
@@ -32,7 +32,10 @@ function Root({ fontsReady }: { fontsReady: boolean }) {
     if (ready) SplashScreen.hideAsync();
   }, [ready]);
 
-  if (!ready) return null;
+  // Only the first time: changing the data source later leaves the screens where they are
+  const [shown, setShown] = useState(false);
+  if (ready && !shown) setShown(true);
+  if (!ready && !shown) return null;
 
   return (
     <DevGesture>
@@ -52,6 +55,8 @@ function Root({ fontsReady }: { fontsReady: boolean }) {
         {/* Hidden dev menu (stands in for the mockup's Panel Demo). */}
         <Stack.Screen name="dev/index" options={{ animation: 'slide_from_bottom' }} />
       </Stack>
+      <OfflineBar />
+      <BusyHost />
       {/* `.toast` floats above every screen, like the mockup's phone frame. */}
       <ToastHost />
     </DevGesture>

@@ -21,7 +21,7 @@ const BoldCheck = (props: ComponentProps<typeof Check>) => <Check {...props} str
 
 export default function TinjauBukti() {
   const { pid } = useLocalSearchParams<{ pid: string }>();
-  const { state, api, showToast } = useStore();
+  const { state, api, attempt, showToast } = useStore();
   const { brandId } = useMe();
   const { participation, quest: getQuest, playerOf } = useQuestHelpers();
   const [approve, setApprove] = useState(false);
@@ -47,8 +47,9 @@ export default function TinjauBukti() {
   const toQuest = () => router.push({ pathname: '/b/quest/[id]', params: { id: q.id } });
 
   const pay = async (rating: number, comment: string) => {
-    await api.approveWork({ pid: p.id, rating, comment });
+    const done = await attempt(api.approveWork({ pid: p.id, rating, comment }));
     setApprove(false);
+    if (!done) return;
     const next = state.participations.find((x) => x.id !== p.id && x.questId === q.id && x.status === 'ditinjau');
     showSuccess({
       emoji: '💸',
@@ -61,8 +62,9 @@ export default function TinjauBukti() {
   };
 
   const doReject = async (reason: string) => {
-    await api.rejectWork({ pid: p.id, reason });
+    const done = await attempt(api.rejectWork({ pid: p.id, reason }));
     setReject(false);
+    if (!done) return;
     showToast('Bukti ditolak. Player bisa kirim ulang atau ajukan sengketa.', 'info');
   };
 

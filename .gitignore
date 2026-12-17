@@ -46,4 +46,5 @@ apps/*/android/
 
 # screenshot comparisons
 apps/mobile/scripts/compare/out/
+apps/mobile/scripts/e2e/out/
 apps/mobile/scripts/parity/.out/

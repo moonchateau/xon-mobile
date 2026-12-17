@@ -58,7 +58,7 @@ const STEPS = ['Diambil', 'Bukti', 'Cek otomatis', 'Review', 'Reward'];
 
 export default function Kerjakan() {
   const { pid } = useLocalSearchParams<{ pid: string }>();
-  const { api, services, showToast } = useStore();
+  const { api, attempt, services, showToast } = useStore();
   const { playerId } = useMe();
   const { participation, quest: getQuest, brandOf } = useQuestHelpers();
   const p = participation(pid);
@@ -125,21 +125,17 @@ export default function Kerjakan() {
   const submit = () => setChecking(true);
   const afterChecks = async () => {
     const proof: Proof = { photos, video, text, link, gps: need.gps && gps.phase === 'ok' ? { ok: true, distM: gps.distM } : null, ts: new Date().toISOString() };
-    try {
-      const { checks } = await api.submitProof({ pid: p.id, proof });
-      const clean = Object.values(checks).every((c) => c !== 'gagal');
-      setChecking(false);
-      showSuccess({
-        emoji: '📨',
-        title: 'Bukti terkirim!',
-        text: `${clean ? 'Semua cek otomatis lolos.' : 'Ada cek otomatis yang tidak lolos; brand akan menilainya.'} ${brand.name} punya waktu ${RULES.autoApproveHours} jam untuk meninjau — jika tidak direview, bukti otomatis lolos.`,
-        primary: { label: 'Lihat Status', to: `/p/kerja/${p.id}` },
-        secondary: { label: 'Cari Quest Lain', to: '/p/jelajah' },
-      });
-    } catch {
-      setChecking(false);
-      showToast('Gagal mengirim bukti. Coba lagi.', 'error');
-    }
+    const sent = await attempt(api.submitProof({ pid: p.id, proof }));
+    setChecking(false);
+    if (!sent) return;
+    const clean = Object.values(sent.value.checks).every((c) => c !== 'gagal');
+    showSuccess({
+      emoji: '📨',
+      title: 'Bukti terkirim!',
+      text: `${clean ? 'Semua cek otomatis lolos.' : 'Ada cek otomatis yang tidak lolos; brand akan menilainya.'} ${brand.name} punya waktu ${RULES.autoApproveHours} jam untuk meninjau — jika tidak direview, bukti otomatis lolos.`,
+      primary: { label: 'Lihat Status', to: `/p/kerja/${p.id}` },
+      secondary: { label: 'Cari Quest Lain', to: '/p/jelajah' },
+    });
   };
 
   return (
@@ -173,8 +169,7 @@ export default function Kerjakan() {
               title="Kirim Rating untuk Brand"
               style={styles.flex}
               onPress={async () => {
-                await api.rateBrand({ pid: p.id, rating: rate, comment: rateText });
-                showToast('Terima kasih! Rating membantu player lain');
+                if (await attempt(api.rateBrand({ pid: p.id, rating: rate, comment: rateText }))) showToast('Terima kasih! Rating membantu player lain');
               }}
             />
           </CtaBar>
@@ -398,7 +393,7 @@ export default function Kerjakan() {
         </View>
         <Divided>
           {q.objectives.map((o, i) => (
-            <CheckItem key={i} on={!!p.progress[i]} done={!!p.progress[i]} onPress={editable ? () => api.toggleObjective({ pid: p.id, index: i }) : undefined}>
+            <CheckItem key={i} on={!!p.progress[i]} done={!!p.progress[i]} onPress={editable ? () => attempt(api.toggleObjective({ pid: p.id, index: i }), { block: false }) : undefined}>
               {o}
             </CheckItem>
           ))}
@@ -530,7 +525,7 @@ export default function Kerjakan() {
             title="Ya, batalkan"
             style={styles.flex}
             onPress={async () => {
-              await api.cancelParticipation({ pid: p.id });
+              if (!(await attempt(api.cancelParticipation({ pid: p.id })))) return;
               showToast(`Quest dibatalkan · reputasi −${RULES.cancelRepPenalty}, XP −${RULES.cancelXpPenalty}`, 'info');
               setCancelSheet(false);
               router.replace('/p/quest');
@@ -548,7 +543,7 @@ export default function Kerjakan() {
           title="Kirim ke Admin"
           disabled={disputeText.trim().length < 10}
           onPress={async () => {
-            await api.openDispute({ pid: p.id, reason: disputeText.trim() });
+            if (!(await attempt(api.openDispute({ pid: p.id, reason: disputeText.trim() })))) return;
             setDisputeSheet(false);
             showToast('Sengketa diajukan ke Admin XON');
           }}

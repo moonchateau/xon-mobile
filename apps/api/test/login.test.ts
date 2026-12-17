@@ -288,6 +288,18 @@ describe('login', () => {
       expect(outcome(await post('/auth/brand/login', { email: body.email, password: body.password, code: totpCode(body.totp.secret) }))).toBe('200 ok');
     });
 
+    it('checks the authenticator halfway; the code still counts when the form is sent later', async () => {
+      const body = await registration('pelan@rotibakar.id');
+      expect((await post('/auth/brand/2fa-check', body.totp)).statusCode).toBe(204);
+      expect(outcome(await post('/auth/brand/2fa-check', { ...body.totp, code: wrong(body.totp.code) }))).toBe('409 wrong_code');
+      wait(30 * 60 * SECOND);
+      expect(outcome(await post('/auth/brand/2fa-check', body.totp))).toBe('409 wrong_code');
+      expect(outcome(await post('/auth/brand/register', body))).toBe('201 ok');
+      const late = await registration('terlambat@rotibakar.id');
+      wait(62 * 60 * SECOND);
+      expect(outcome(await post('/auth/brand/register', late))).toBe('409 wrong_code');
+    });
+
     it('refuses a wrong authenticator code or a used email, leaving nothing behind', async () => {
       const before = await readState(t.db);
       const body = await registration();

@@ -347,7 +347,7 @@ async function checkApi() {
   const { id: _drop, ...questDraft } = SCENARIO.find((x) => x.type === 'SAVE_QUEST').quest;
 
   await api.completeOnboarding();
-  same('loginBrand → demo brand', { brandId: 'b1' }, await api.loginBrand({ email: 'ops@kopisenja.id', password: 'rahasia123', code: '123456' }));
+  same('loginBrand → demo brand', { brandId: 'b1', name: 'Kopi Senja' }, await api.loginBrand({ email: 'ops@kopisenja.id', password: 'rahasia123', code: '123456' }));
   const { questId } = await api.saveQuest({ quest: questDraft });
   same('saveQuest returns a stored quest', true, st.getState().quests.some((q) => q.id === questId && q.status === 'aktif' && q.funded));
   demo.switchRole({ role: 'player' });
@@ -398,7 +398,7 @@ async function checkApi() {
   await api.readNotifs({ role: 'player', to: 'w1' });
   await api.readNotif({ id: 'n5' });
   demo.useDemoAccounts();
-  same('loginPlayer → demo player', { playerId: 'w1' }, await api.loginPlayer({ phone: '0812', code: '123456' }));
+  same('loginPlayer → demo player', { playerId: 'w1', name: 'Dimas Pratama' }, await api.loginPlayer({ phone: '0812', code: '123456' }));
   demo.runAutoApprove();
   await api.logout();
   demo.restart();

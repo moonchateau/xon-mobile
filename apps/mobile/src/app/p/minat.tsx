@@ -16,14 +16,14 @@ import { colors } from '@/theme/tokens';
 export default function Minat() {
   const { from } = useLocalSearchParams<{ from?: string }>();
   const fromProfile = from === 'profil';
-  const { api, showToast } = useStore();
+  const { api, attempt, showToast } = useStore();
   const { player, playerId } = useMe();
   const [city, setCity] = useState(player.city || '');
   const [interests, setInterests] = useState<KategoriId[]>(player.interests || []);
   const toggle = (id: KategoriId) => setInterests(interests.includes(id) ? interests.filter((x) => x !== id) : [...interests, id]);
 
   const save = async () => {
-    await api.setProfile({ playerId, data: { city, interests } });
+    if (!(await attempt(api.setProfile({ playerId, data: { city, interests } })))) return;
     if (fromProfile) {
       showToast('Kota & minat disimpan');
       router.replace('/p/profil');

@@ -21,6 +21,8 @@ npm workspaces. Each app has its own instructions; read them before working ther
 - The business rules live in `packages/shared/src/reducer.ts` and `selectors.ts`, ported 1:1 from the mockup.
   `npm run parity` checks them against the mockup's own JS and must stay green. The API runs this same reducer
   inside a database transaction (`apps/api/src/rules`), so never write a rule a second time on the server.
+- The app reaches the server only through `packages/shared/src/client.ts`; what an account may see is decided in
+  `apps/api/src/routes/snapshot.ts`. A new field with personal data needs a check in `apps/api/test/snapshot.test.ts`.
 - Rules that should differ from the mockup get a switch in `packages/shared/src/changes.ts` (the parity script turns
   them off) and a test in `apps/api/test/changes.test.ts`. Only add one when the user decided it.
 
@@ -35,4 +37,5 @@ npm run lint           # every workspace that has a linter
 npm test               # every workspace that has tests (API: in-memory Postgres)
 npm run parity         # shared rules vs. the mockup
 npm run test:races -w apps/api   # after touching locks or money: simultaneous requests on real Postgres
+npm run e2e -w apps/mobile       # app + API end to end; needs both running, see the top of scripts/e2e/run.mjs
 ```

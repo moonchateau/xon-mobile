@@ -12,14 +12,17 @@ import { useStore } from '@/store/AppStore';
 import { colors, patterns } from '@/theme/tokens';
 
 export default function Splash() {
-  const { auth } = useStore().state;
+  const { state, ready } = useStore();
+  const { auth } = state;
 
   // After 1.5s: signed in → role home, else onboarding (first run) or role choice.
-  // Read once on mount, like the mockup (its effect has no dependencies).
+  // Read once on mount, like the mockup (its effect has no dependencies), or when the
+  // data source was just changed: once its data is there.
   useEffect(() => {
+    if (!ready) return;
     const t = setTimeout(() => router.replace(auth.loggedIn ? homeOf(auth.role) : auth.onboarded ? '/peran' : '/onboarding'), 1500);
     return () => clearTimeout(t);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <View style={styles.splash}>

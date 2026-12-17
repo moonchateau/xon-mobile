@@ -7,6 +7,7 @@ import type { AppState, Quest } from '@xon/shared/types';
 import type { Action } from '@xon/shared/actions';
 import { uid } from '@xon/shared/format';
 import type { AutoCheckService } from '../autoCheck';
+import { simulatedBrandVerification } from '../brandVerification';
 import type { AdminSimulator, DemoControls, XonApi } from '@xon/shared/api';
 
 type Deps = {
@@ -22,11 +23,11 @@ export function createLocalApi({ dispatch, getState, autoCheck }: Deps): XonApi 
   return {
     /* Session */
     completeOnboarding: () => run({ type: 'ONBOARDED' }),
-    requestOtp: async () => {},
+    requestOtp: async () => ({}),
     // Mock: any phone + any 6-digit code logs in as the demo player (Masuk.jsx).
     loginPlayer: async () => {
       dispatch({ type: 'LOGIN', role: 'player', playerId: DEMO_PLAYER });
-      return { playerId: DEMO_PLAYER };
+      return { playerId: DEMO_PLAYER, name: getState().players[DEMO_PLAYER].name };
     },
     registerPlayer: async ({ name, phone }) => {
       const id = uid('w');
@@ -36,7 +37,12 @@ export function createLocalApi({ dispatch, getState, autoCheck }: Deps): XonApi 
     // Mock: any credentials log in as the demo brand (Kopi Senja).
     loginBrand: async () => {
       dispatch({ type: 'LOGIN', role: 'brand', brandId: DEMO_BRAND });
-      return { brandId: DEMO_BRAND };
+      return { brandId: DEMO_BRAND, name: getState().brands[DEMO_BRAND].name };
+    },
+    // Mock: the key printed in the mockup; any 6 digits are right.
+    setupTwoFA: async () => ({ secret: 'XON4 7K2Q', url: '' }),
+    checkTwoFA: async ({ code }) => {
+      await simulatedBrandVerification.verifyTwoFA(code);
     },
     logout: () => run({ type: 'LOGOUT' }),
 
@@ -98,24 +104,26 @@ export function createLocalApi({ dispatch, getState, autoCheck }: Deps): XonApi 
 }
 
 export function createAdminSimulator(dispatch: (a: Action) => void): AdminSimulator {
+  const run = async (a: Action) => dispatch(a);
   return {
-    kybDecision: (i) => dispatch({ type: 'KYB_DECISION', ...i }),
-    kycDecision: (i) => dispatch({ type: 'KYC_DECISION', ...i }),
-    questDecision: (i) => dispatch({ type: 'QUEST_DECISION', ...i }),
-    takedownQuest: (i) => dispatch({ type: 'TAKEDOWN_QUEST', ...i }),
-    dismissReports: (i) => dispatch({ type: 'DISMISS_REPORTS', ...i }),
-    resolveDispute: (i) => dispatch({ type: 'RESOLVE_DISPUTE', ...i }),
-    fraudAction: (i) => dispatch({ type: 'FRAUD_ACTION', ...i }),
-    appealDecision: (i) => dispatch({ type: 'APPEAL_DECISION', ...i }),
+    kybDecision: (i) => run({ type: 'KYB_DECISION', ...i }),
+    kycDecision: (i) => run({ type: 'KYC_DECISION', ...i }),
+    questDecision: (i) => run({ type: 'QUEST_DECISION', ...i }),
+    takedownQuest: (i) => run({ type: 'TAKEDOWN_QUEST', ...i }),
+    dismissReports: (i) => run({ type: 'DISMISS_REPORTS', ...i }),
+    resolveDispute: (i) => run({ type: 'RESOLVE_DISPUTE', ...i }),
+    fraudAction: (i) => run({ type: 'FRAUD_ACTION', ...i }),
+    appealDecision: (i) => run({ type: 'APPEAL_DECISION', ...i }),
   };
 }
 
 export function createDemoControls(dispatch: (a: Action) => void): DemoControls {
+  const run = async (a: Action) => dispatch(a);
   return {
-    switchRole: (i) => dispatch({ type: 'SWITCH_ROLE', ...i }),
-    useDemoAccounts: () => dispatch({ type: 'USE_DEMO_ACCOUNTS' }),
-    restart: () => dispatch({ type: 'RESTART' }),
-    reset: () => dispatch({ type: 'RESET' }),
-    runAutoApprove: () => dispatch({ type: 'AUTO_APPROVE_DUE' }),
+    switchRole: (i) => run({ type: 'SWITCH_ROLE', ...i }),
+    useDemoAccounts: () => run({ type: 'USE_DEMO_ACCOUNTS' }),
+    restart: () => run({ type: 'RESTART' }),
+    reset: () => run({ type: 'RESET' }),
+    runAutoApprove: () => run({ type: 'AUTO_APPROVE_DUE' }),
   };
 }

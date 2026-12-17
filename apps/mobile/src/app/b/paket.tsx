@@ -14,7 +14,7 @@ type Pkg = (typeof PACKAGES)[number];
 
 export default function Paket() {
   const { brand, brandId } = useMe();
-  const { api, showToast } = useStore();
+  const { api, attempt, showToast } = useStore();
   const fin = useBrandFinance();
   const [target, setTarget] = useState<Pkg | null>(null);
   const [busy, setBusy] = useState(false);
@@ -28,9 +28,10 @@ export default function Paket() {
   const confirm = async () => {
     if (!target || busy) return;
     setBusy(true);
-    await api.setPackage({ brandId, package: target.id });
-    showToast(`Paket ${target.name} aktif`);
+    const done = await attempt(api.setPackage({ brandId, package: target.id }));
     setBusy(false);
+    if (!done) return;
+    showToast(`Paket ${target.name} aktif`);
     setTarget(null);
   };
 

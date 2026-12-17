@@ -58,6 +58,22 @@ Expo Go. The first time a quest needs them, Android/iOS asks for permission.
 away from a quest location. The web build always starts in *Simulasi*, which keeps the
 screenshot comparison exact.
 
+### Using the real server
+
+The app starts on sample data stored on the phone. To run it on the backend instead:
+
+1. Set up the API once (see [`apps/api/README.md`](../api/README.md)), then start it from the repo root: `npm run api`.
+2. Phone and PC on the same Wi-Fi. If Windows Firewall asks about Node.js, allow it on private networks.
+3. In the app: dev menu → **Sumber data** → **Server**. The address of your PC is filled in already; tap *Sambungkan*.
+4. Log in. The SMS isn't really sent: the code is shown on the screen. The demo brand is `ops@kopisenja.id`,
+   password `rahasia123`, code `000000`.
+
+*Contoh* in the same place goes back to the sample data, which is kept as you left it. Two phones on the same server
+see each other's changes within 15 seconds. The tunnel (below) only carries the app, not the API.
+
+Role switching and the admin simulator keep working, but only on a development server (`npm run api`); any other server
+refuses them. Photos and videos stay on the phone for now, so the brand sees placeholders.
+
 If the phone can't connect (guest Wi-Fi, office network, VPN, firewall), use a tunnel instead:
 `npm run start:tunnel`. It's slower but works across networks.
 
@@ -75,6 +91,7 @@ store builds (`eas build`).
 | `npm run compare` | Screenshot the mockup and the app side by side (see below) |
 | `node scripts/compare/diff.mjs [names]` | Pixel diff of the last comparison: % differing and the y-ranges where they disagree |
 | `node scripts/compare/crop.mjs <name> <y0> <y1>` | Side-by-side crop of one region, for a closer look |
+| `npm run e2e` | Two phones (browser windows), a player and a brand, going through a quest on a real API. How to start it: top of `scripts/e2e/run.mjs` |
 | `npm run icons` | Re-render app icons / splash from the mockup's pixel logo |
 | `npm run parity` | Run the mockup's original JS and the port side by side and diff every result (`-- --self-test` plants bugs to prove it catches them) |
 
@@ -116,12 +133,15 @@ model), `mock` (seed data, 1:1 from mock.js), `format` (id-ID formatting, 1:1 fr
 src/
   app/                 routes (Expo Router), see "Routes" below
   navigation/          HOME_OF / resetTo / showSuccess, role Guard, Android back for multi-step screens
-  store/               store.ts, persist.ts (AsyncStorage), AppStore.tsx (provider + hooks);
+  store/               store.ts, persist.ts (AsyncStorage), AppStore.tsx (provider + hooks),
+                       backend.ts (sample data or server, behind one interface);
                        the reducer and selectors live in @xon/shared (see above)
   services/            api/ (local XonApi impl; the XonApi, AdminSimulator and DemoControls
                        types are in @xon/shared/api),
                        location (real + simulated), camera, identity (KYC), brandVerification,
-                       autoCheck (simulated), deviceMode (real vs simulated GPS/camera)
+                       autoCheck (simulated), deviceMode (real vs simulated GPS/camera),
+                       dataSource (sample data or server), net (fetch with a time limit),
+                       sessionStorage (login token, in the phone's secure storage)
   theme/               tokens.ts (colours, radii, 3D depths, CSS patterns), fonts.ts, typography.ts
   components/ui/       component kit, import from '@/components/ui' (see "Component kit" below)
   components/quest/    QuestCard, QuestCover, SlotInfo, LocationTag, QuestFeatureCard, HScroll
@@ -135,6 +155,7 @@ src/
 scripts/
   compare/             mockup ↔ app screenshot comparison
   parity/              mockup ↔ port logic comparison (frozen clock, seeded random)
+  e2e/                 the app on a real API, end to end
   make-icons.mjs       icon generator
 ```
 
@@ -208,13 +229,22 @@ children, and `<Ic icon={…}>` draws a lucide icon in the inherited colour (`cu
 
 Screens read state through hooks (`useMe`, `usePlayerFinance`, `useQuestHelpers`…) and change
 it only through `useApi()`: one method per mockup action, e.g. `api.takeQuest({ questId })`. The
-API takes the same payload a backend would and returns server-style ids. Today `createLocalApi`
-runs it against the local reducer; a real backend later means writing another `XonApi`, and the
-screens stay as they are. Admin decisions (KYB, KYC, first-quest review, disputes, takedowns) are
+API takes the same payload a backend would and returns server-style ids. Behind it are two backends
+(`store/backend.ts`), and screens don't know which one is on:
+
+- **Contoh**: `createLocalApi` runs the action against the local reducer.
+- **Server**: `createServerClient` (`@xon/shared/client`) sends it to the API, then fetches the new state into the same
+  local store. Toggles change right away and are undone if the server refuses.
+
+A server can refuse or be unreachable, so screens wrap calls in `attempt`: `const done = await attempt(api.takeQuest(…)); if (!done) return;`.
+When the call failed it shows the reason and answers null. The screen takes no taps meanwhile, so nothing is sent twice;
+`{ block: false }` is for small things like toggles.
+
+Admin decisions (KYB, KYC, first-quest review, disputes, takedowns) are
 on `useStore().admin`, and demo controls (switch role, reset…) are on `useStore().demo`. Both are
 for the dev menu only.
 
-State is saved to AsyncStorage (`xon-mobile-v1`) and reloaded on launch. The splash screen stays
+State is saved to AsyncStorage (sample data and server data apart) and reloaded on launch. The splash screen stays
 up until it's loaded. As in the mockup, brand approvals past 48 h are applied on launch and once
 a minute.
 

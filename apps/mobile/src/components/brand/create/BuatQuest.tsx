@@ -105,7 +105,7 @@ const blankForm = (): Form => ({
 
 /** `id` = the quest being edited; an unknown id simply opens the create flow. */
 export function BuatQuest({ id }: { id?: string }) {
-  const { api, showToast } = useStore();
+  const { api, attempt, showToast } = useStore();
   const { brand, brandId } = useMe();
   const { quest: getQuest } = useQuestHelpers();
   const fin = useBrandFinance();
@@ -205,7 +205,9 @@ export function BuatQuest({ id }: { id?: string }) {
       brandId,
       status,
     };
-    const { questId } = await api.saveQuest({ quest });
+    const saved = await attempt(api.saveQuest({ quest }));
+    if (!saved) return;
+    const { questId } = saved.value;
     if (status === 'draf') {
       showToast('Quest disimpan sebagai draf');
       router.replace({ pathname: '/b/quest', params: { tab: 'draf' } });

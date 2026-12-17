@@ -34,10 +34,11 @@ import {
   Toggle,
   Txt,
 } from '@/components/ui';
+import { DataSourceCard } from '@/components/dev/DataSourceCard';
 import { DEMO_BRAND, DEMO_PLAYER } from '@xon/shared/mock';
 import { HOME_OF, resetTo, type AppRole } from '@/navigation/routes';
 import { setDeviceMode, useDeviceMode } from '@/services/deviceMode';
-import { useAdminStats, useStore } from '@/store/AppStore';
+import { useAdminView, useStore } from '@/store/AppStore';
 import { colors } from '@/theme/tokens';
 import { tanggal } from '@xon/shared/format';
 
@@ -61,8 +62,8 @@ type Pending = {
 };
 
 export default function DevMenu() {
-  const { state, api, admin, demo, showToast } = useStore();
-  const st = useAdminStats();
+  const { state, api, attempt, admin, demo, source, showToast } = useStore();
+  const { all, stats: st, error, reload } = useAdminView();
   const [pending, setPending] = useState<Pending | null>(null);
 
   const { auth } = state;
@@ -70,13 +71,19 @@ export default function DevMenu() {
   const player = state.players[auth.playerId];
   const brand = state.brands[auth.brandId];
   const usingDemo = auth.playerId === DEMO_PLAYER && auth.brandId === DEMO_BRAND;
-  const quest = (id: string) => state.quests.find((q) => q.id === id);
+  const quest = (id: string) => all.quests.find((q) => q.id === id);
   const queueCount = st.kybQueue.length + st.kycQueue.length + st.questQueue.length + st.reportedQuests.length + st.openDisputes.length + st.openFlags.length + st.appeals.length;
 
   const close = () => (router.canGoBack() ? router.back() : resetTo(role ? HOME_OF[role] : '/'));
-  const switchTo = (r: AppRole) => {
-    demo.switchRole({ role: r });
-    resetTo(HOME_OF[r]);
+  const isMock = source.kind === 'mock';
+  const switchTo = async (r: AppRole) => {
+    if (await attempt(demo.switchRole({ role: r }))) resetTo(HOME_OF[r]);
+  };
+  /** Wait for an admin decision, then say so. */
+  const settle = async (job: Promise<void>, done: string) => {
+    if (!(await attempt(job))) return;
+    showToast(done);
+    await reload();
   };
 
   return (
@@ -92,8 +99,12 @@ export default function DevMenu() {
       }>
       <View style={styles.pad}>
         <Banner tone="info">
-          Pengganti Panel Demo di mockup. Buka dengan menahan dua jari ±1 detik di layar mana pun, atau tekan lama logo XON. Semua data hanya simulasi dan tersimpan di HP ini.
+          {`Pengganti Panel Demo di mockup. Buka dengan menahan dua jari ±1 detik di layar mana pun, atau tekan lama logo XON. ${isMock ? 'Semua data hanya simulasi dan tersimpan di HP ini.' : 'Data berasal dari server.'}`}
         </Banner>
+
+        {/* ---------- Mock data or the server ---------- */}
+        <SectionHead title="Sumber data" />
+        <DataSourceCard key={source.kind} />
 
         {/* ---------- Session ---------- */}
         <SectionHead title="Sesi" />
@@ -128,23 +139,25 @@ export default function DevMenu() {
                 size="sm"
                 variant="softTeal"
                 title="Akun demo"
-                onPress={() => {
-                  demo.useDemoAccounts();
+                onPress={async () => {
+                  if (!(await attempt(demo.useDemoAccounts()))) return;
                   if (role) resetTo(HOME_OF[role]);
                   showToast('Kembali ke akun demo', 'info');
                 }}
               />
             ) : null}
-            <Button
-              size="sm"
-              variant="dangerSoft"
-              title="Reset data"
-              onPress={() => {
-                demo.reset();
-                if (role) resetTo(HOME_OF[role]);
-                showToast('Data demo sudah direset');
-              }}
-            />
+            {isMock ? (
+              <Button
+                size="sm"
+                variant="dangerSoft"
+                title="Reset data"
+                onPress={() => {
+                  demo.reset();
+                  if (role) resetTo(HOME_OF[role]);
+                  showToast('Data demo sudah direset');
+                }}
+              />
+            ) : null}
             {role ? (
               <Button
                 size="sm"
@@ -165,6 +178,12 @@ export default function DevMenu() {
           Keputusan ini nanti dibuat tim XON di web Admin. Di sini kamu bisa memicunya untuk menguji alur player & brand.
         </Txt>
 
+        {error ? (
+          <Banner tone="danger" style={styles.mb12}>
+            {error}
+          </Banner>
+        ) : null}
+
         <Queue title="Verifikasi usaha (KYB)" empty="Tidak ada pengajuan KYB.">
           {st.kybQueue.map((b) => (
             <Item
@@ -172,8 +191,7 @@ export default function DevMenu() {
               title={b.name}
               sub={`${b.industry}${b.kyb?.submittedAt ? ' · ' + tanggal(b.kyb.submittedAt) : ''}`}
               approve={() => {
-                admin.kybDecision({ brandId: b.id, approve: true, note: 'Dokumen lengkap & valid.' });
-                showToast(`${b.name} kini Brand Terverifikasi`);
+                settle(admin.kybDecision({ brandId: b.id, approve: true, note: 'Dokumen lengkap & valid.' }), `${b.name} kini Brand Terverifikasi`);
               }}
               reject={() =>
                 setPending({
@@ -185,8 +203,7 @@ export default function DevMenu() {
                   confirm: 'Tolak pengajuan',
                   danger: true,
                   run: (note, block) => {
-                    admin.kybDecision({ brandId: b.id, approve: false, note, block });
-                    showToast(block ? `${b.name} ditolak & diblokir` : `Pengajuan ${b.name} ditolak`);
+                    settle(admin.kybDecision({ brandId: b.id, approve: false, note, block }), block ? `${b.name} ditolak & diblokir` : `Pengajuan ${b.name} ditolak`);
                   },
                 })
               }
@@ -201,8 +218,7 @@ export default function DevMenu() {
               title={p.name}
               sub={`${p.phone}${p.kyc?.liveness != null ? ` · liveness ${p.kyc.liveness}%` : ''}`}
               approve={() => {
-                admin.kycDecision({ playerId: p.id, approve: true, note: 'Data identitas diverifikasi manual.' });
-                showToast(`KYC ${p.name} disetujui`);
+                settle(admin.kycDecision({ playerId: p.id, approve: true, note: 'Data identitas diverifikasi manual.' }), `KYC ${p.name} disetujui`);
               }}
               reject={() =>
                 setPending({
@@ -213,8 +229,7 @@ export default function DevMenu() {
                   confirm: 'Tolak KYC',
                   danger: true,
                   run: (note) => {
-                    admin.kycDecision({ playerId: p.id, approve: false, note });
-                    showToast(`KYC ${p.name} ditolak`);
+                    settle(admin.kycDecision({ playerId: p.id, approve: false, note }), `KYC ${p.name} ditolak`);
                   },
                 })
               }
@@ -227,10 +242,9 @@ export default function DevMenu() {
             <Item
               key={q.id}
               title={q.title}
-              sub={state.brands[q.brandId]?.name}
+              sub={all.brands[q.brandId]?.name}
               approve={() => {
-                admin.questDecision({ questId: q.id, approve: true, note: 'Quest memenuhi pedoman XON.' });
-                showToast('Quest disetujui & tayang');
+                settle(admin.questDecision({ questId: q.id, approve: true, note: 'Quest memenuhi pedoman XON.' }), 'Quest disetujui & tayang');
               }}
               reject={() =>
                 setPending({
@@ -241,8 +255,7 @@ export default function DevMenu() {
                   confirm: 'Tolak quest',
                   danger: true,
                   run: (note) => {
-                    admin.questDecision({ questId: q.id, approve: false, note });
-                    showToast('Quest ditolak, escrow dikembalikan ke brand');
+                    settle(admin.questDecision({ questId: q.id, approve: false, note }), 'Quest ditolak, escrow dikembalikan ke brand');
                   },
                 })
               }
@@ -261,8 +274,7 @@ export default function DevMenu() {
                 approveLabel="Abaikan"
                 rejectLabel="Turunkan"
                 approve={() => {
-                  admin.dismissReports({ questId: q.id, note: 'Laporan tidak terbukti melanggar pedoman.' });
-                  showToast('Laporan diabaikan');
+                  settle(admin.dismissReports({ questId: q.id, note: 'Laporan tidak terbukti melanggar pedoman.' }), 'Laporan diabaikan');
                 }}
                 reject={() =>
                   setPending({
@@ -273,8 +285,7 @@ export default function DevMenu() {
                     confirm: 'Turunkan quest',
                     danger: true,
                     run: (note) => {
-                      admin.takedownQuest({ questId: q.id, note });
-                      showToast('Quest diturunkan');
+                      settle(admin.takedownQuest({ questId: q.id, note }), 'Quest diturunkan');
                     },
                   })
                 }
@@ -285,9 +296,9 @@ export default function DevMenu() {
 
         <Queue title="Sengketa" empty="Tidak ada sengketa terbuka.">
           {st.openDisputes.map((d) => {
-            const part = state.participations.find((p) => p.id === d.pid);
+            const part = all.participations.find((p) => p.id === d.pid);
             const q = part ? quest(part.questId) : undefined;
-            const pl = part ? state.players[part.playerId] : undefined;
+            const pl = part ? all.players[part.playerId] : undefined;
             const decide = (winner: 'player' | 'brand') =>
               setPending({
                 title: winner === 'player' ? 'Menangkan player' : 'Menangkan brand',
@@ -296,8 +307,7 @@ export default function DevMenu() {
                 placeholder: 'Dasar pertimbangan admin…',
                 confirm: 'Simpan keputusan',
                 run: (note) => {
-                  admin.resolveDispute({ disputeId: d.id, winner, note });
-                  showToast('Keputusan tercatat di audit log');
+                  settle(admin.resolveDispute({ disputeId: d.id, winner, note }), 'Keputusan tercatat di audit log');
                 },
               });
             return (
@@ -316,7 +326,7 @@ export default function DevMenu() {
 
         <Queue title="Flag anti-fraud" empty="Tidak ada flag terbuka.">
           {st.openFlags.map((f) => {
-            const pl = state.players[f.playerId];
+            const pl = all.players[f.playerId];
             const decide = (action: 'aman' | 'blokir') =>
               setPending({
                 title: action === 'blokir' ? `Blokir ${pl?.name ?? f.playerId}` : 'Tandai aman',
@@ -325,8 +335,7 @@ export default function DevMenu() {
                 confirm: action === 'blokir' ? 'Blokir player' : 'Tandai aman',
                 danger: action === 'blokir',
                 run: (note) => {
-                  admin.fraudAction({ flagId: f.id, action, note });
-                  showToast(action === 'blokir' ? `${pl?.name} diblokir` : 'Flag ditandai aman');
+                  settle(admin.fraudAction({ flagId: f.id, action, note }), action === 'blokir' ? `${pl?.name} diblokir` : 'Flag ditandai aman');
                 },
               });
             return (
@@ -345,7 +354,7 @@ export default function DevMenu() {
 
         <Queue title="Banding blokir" empty="Tidak ada banding.">
           {st.appeals.map((f) => {
-            const pl = state.players[f.playerId];
+            const pl = all.players[f.playerId];
             const decide = (accept: boolean) =>
               setPending({
                 title: accept ? 'Terima banding' : 'Tolak banding',
@@ -354,8 +363,7 @@ export default function DevMenu() {
                 confirm: accept ? 'Terima banding' : 'Tolak banding',
                 danger: !accept,
                 run: (note) => {
-                  admin.appealDecision({ flagId: f.id, accept, note });
-                  showToast(accept ? 'Banding diterima, blokir dicabut' : 'Banding ditolak');
+                  settle(admin.appealDecision({ flagId: f.id, accept, note }), accept ? 'Banding diterima, blokir dicabut' : 'Banding ditolak');
                 },
               });
             return <Item key={f.id} title={pl?.name ?? f.playerId} sub={f.appeal?.text} approveLabel="Terima" approve={() => decide(true)} reject={() => decide(false)} />;
@@ -368,9 +376,10 @@ export default function DevMenu() {
           block
           variant="softTeal"
           title="Jalankan auto-approve 48 jam"
-          onPress={() => {
-            demo.runAutoApprove();
+          onPress={async () => {
+            if (!(await attempt(demo.runAutoApprove()))) return;
             showToast('Auto-approve dijalankan', 'info');
+            await reload();
           }}
         />
         <Txt v="xs" color="muted" lh={1.5} style={styles.mt8}>

@@ -22,7 +22,8 @@ them unchanged.
    ```bash
    npm run dev                 # http://localhost:3000, restarts on file changes
    ```
-   Check it: http://localhost:3000/health should show `{"ok":true,"db":"up"}`.
+   Check it: http://localhost:3000/health should show `{"ok":true,"db":"up","dev":true}`.
+5. Connect the app to it: see "Using the real server" in [`apps/mobile/README.md`](../mobile/README.md).
 
 ## Scripts
 
@@ -32,6 +33,7 @@ them unchanged.
 | `npm start` | API without development mode |
 | `npm test` | Tests against an in-memory Postgres (PGlite): no database server needed |
 | `npm run test:races` | Simultaneous requests against the real Postgres from `.env`, in a temporary database it creates and drops |
+| `npm run e2e:server` | API on port 3100 with a throwaway database (`xon_e2e_test`, recreated at every start), for the app's end-to-end test. `-- --drop` removes the database |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run db:generate` | After editing `src/db/schema.ts`: writes a new SQL migration to `drizzle/` (commit it) |
 | `npm run db:migrate` | Applies pending migrations (creates the database first if needed) |
@@ -65,15 +67,19 @@ src/
     guards.ts         when an action is refused
     persist.ts        writes back what the reducer changed
   routes/             one file per area; parses the request, calls execute()
+    snapshot.ts       GET /state: everything the app may know, and nothing else
 drizzle/              generated SQL migrations (committed)
 test/
   parity.test.ts      the app's parity scenario through the engine, whole database compared after every step
   flow.test.ts        every endpoint over HTTP, compared with the app's reducer
   refusals.test.ts    everything that must be refused, and changes nothing
   login.test.ts       codes, passwords, sessions, limits
+  snapshot.test.ts    what each account can and can't see in GET /state
+  client.test.ts      the app's server client (@xon/shared/client) against this API
   changes.test.ts     the rules that deliberately differ from the mockup
   races.test.ts       simultaneous requests (npm run test:races)
   roundtrip / server  seed round-trip, reads, error format
+  e2e-server.ts       the server for the app's end-to-end test (npm run e2e:server)
 ```
 
 ## Logging in
@@ -84,7 +90,7 @@ request means: log in again.
 | Who | How |
 | --- | --- |
 | Player | `POST /v1/auth/otp` `{ phone }` sends a 6-digit code and answers `{ otpId }`, then `/auth/player/login` `{ otpId, code }`, or `/auth/player/register` with a `name` too. A login with a number that has no account answers `not_registered` and leaves the code usable for registering |
-| Brand | `POST /v1/auth/brand/login` `{ email, password, code }`, code from an authenticator app. New: `/auth/brand/2fa-setup` `{ email }` gives the secret for the QR code, then `/auth/brand/register` with the profile, `password` and `totp: { secret, code }` |
+| Brand | `POST /v1/auth/brand/login` `{ email, password, code }`, code from an authenticator app. New: `/auth/brand/2fa-setup` `{ email }` gives the secret for the QR code, then `/auth/brand/register` with the profile, `password` and `totp: { secret, code }`. `/auth/brand/2fa-check` `{ secret, code }` checks the code during sign-up; registering still accepts that code for an hour, so the remaining steps can be filled in calmly |
 | Admin | `POST /v1/auth/admin/login`, like a brand. Accounts are made with `npm run admin:create -- <email> "<name>"`; running it again for the same email resets its password and authenticator |
 
 `GET /v1/auth/me` tells whose session it is, `POST /v1/auth/logout` ends it.
@@ -125,7 +131,8 @@ Paths start with `/v1`. Writes answer 204 without a body, or 201 with what's lis
 
 | Who | Method and path | What |
 | --- | --- | --- |
-| anyone | GET `/health` (no `/v1`) | `{ ok, db }`, 503 when the database is unreachable |
+| anyone | GET `/health` (no `/v1`) | `{ ok, db }`, 503 when the database is unreachable. `dev: true` in development mode |
+| player, brand | GET `/state` | Everything the app shows this account, in one answer (see Design notes) |
 | anyone | GET `/quests?status=&brandId=` | `Quest[]`, newest first. Unpublished ones only for their brand and admins |
 | anyone | GET `/quests/:id` | `Quest` |
 | anyone | `/auth/…` | See Logging in |
@@ -160,7 +167,8 @@ Paths start with `/v1`. Writes answer 204 without a body, or 201 with what's lis
 | admin | POST `/admin/quests/:id/takedown`, `/dismiss-reports` | `{ note }` |
 | admin | POST `/admin/disputes/:id/resolve` | `{ winner, note }` |
 | admin | POST `/admin/fraud-flags/:id/action`, `/appeal-decision` | `{ action, note }`, `{ accept, note }` |
-| *dev* | POST `/dev/auto-approve` | Run the 48-hour auto-approve now |
+| *dev* | POST `/dev/auto-approve` | Run the 48-hour auto-approve now (the server also does it by itself, every minute) |
+| *dev*, admin | GET `/dev/state` | The whole database, for the app's admin simulator |
 
 Errors always look like `{ "error": { "code", "message", "details"? } }`: 400 malformed request, 401 not signed in,
 403 wrong kind of account, 404 not there (or not yours), 409 a business rule says no. For 409 the `code` tells
@@ -176,6 +184,12 @@ which (`insufficient_balance`, `cannot_take`, `wrong_status`, …) and `message`
   check the guard, reduce, write back the difference, all in one transaction. To add an action: a reducer case,
   a loader in `load.ts`, a guard in `guards.ts`, a route. TypeScript complains when the loader or guard is
   missing; `flow.test.ts` when no endpoint is tested for it.
+- **State.** The app keeps its own copy of the data and draws its screens from it. `GET /state` fills that copy: the
+  same shape as the app's store, with only what this account may see. Other people's bank accounts, KTP data,
+  phone numbers and balances are left out; a brand sees the public profile of players and the proofs sent to its own
+  quests, and a player sees other players in a quest only anonymously. After every change the
+  app asks for it again, and every 15 seconds while it's open. `snapshot.test.ts` lists what must stay hidden; extend
+  it when adding a field.
 - **Guards.** The app's screens prevent invalid actions by hiding or disabling buttons. A server can't rely on
   that, so each of those conditions is repeated in `guards.ts`.
 - **Locks.** Everything an action may change is locked first, always in the order brand → player → quest →
@@ -191,8 +205,9 @@ which (`insufficient_balance`, `cannot_take`, `wrong_status`, …) and `message`
 1. ✅ Scaffold, schema, migrations, demo seed, health + quest reads, tests
 2. ✅ Business rules: every store action as an endpoint, checked against the shared reducer
 3. ✅ Auth: phone OTP / email + 2FA, sessions, roles (SMS simulated)
-4. Switch the app to the API area by area (dev-menu switch keeps mock mode)
-5. Uploads (proof photos/videos, KTP) with real proof checks, and timed jobs with pg-boss: auto-approve, dispute SLA, closing quests
+4. ✅ The app runs on the API, with a dev-menu switch back to mock data
+5. Uploads (proof photos/videos, KTP) with real proof checks, and timed jobs with pg-boss: auto-approve
+   (now a simple timer in the server), dispute SLA, closing quests
    after their last day, giving up on rejected work that's never resubmitted (its escrow waits until then),
    clearing expired logins
-6. Admin endpoints (used by the dev menu's admin simulator until Admin XON exists)
+6. Admin reads (lists and details) for the Admin XON web panel; the decisions exist

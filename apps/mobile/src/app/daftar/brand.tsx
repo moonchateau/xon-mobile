@@ -6,7 +6,7 @@
 import { router } from 'expo-router';
 import { BadgeCheck, Camera, Check, FileText, Globe, Lock, ShieldCheck, Sparkles, Upload as UploadIcon } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Linking, StyleSheet, View } from 'react-native';
 
 import {
   Banner,
@@ -111,11 +111,14 @@ function UploadTile({ label, desc, done, onUpload, filename }: { label: string; 
 }
 
 export default function DaftarBrand() {
-  const { api, services, showToast } = useStore();
+  const { api, attempt, services, showToast, source } = useStore();
+  const isMock = source.kind === 'mock';
   const [step, setStep] = useState(0);
   const [f, setF] = useState<Form>(EMPTY);
   const [busy, setBusy] = useState(false);
   const [code] = useState(() => services.brandVerification.ownershipCode());
+  /** The authenticator's key, from the server once the last-but-one step opens. The mockup prints a fixed one. */
+  const [totp, setTotp] = useState({ secret: 'XON4 7K2Q', url: '' });
   const alive = useRef(true);
   useEffect(
     () => () => {
@@ -151,9 +154,19 @@ export default function DaftarBrand() {
     );
   const checkOtp = () =>
     check(
-      () => services.brandVerification.verifyTwoFA(f.otp),
-      (r) => set('twoFA', r.ok),
+      () => attempt(api.checkTwoFA({ secret: totp.secret, code: f.otp })),
+      (r) => set('twoFA', !!r),
     );
+  /** To step 4, with a new key unless its authenticator is already set up. */
+  const toSecurity = async () => {
+    if (!f.twoFA && !totp.url) {
+      const r = await attempt(api.setupTwoFA({ email: f.email.trim() }));
+      if (!r) return;
+      setTotp(r.value);
+    }
+    setStep(4);
+  };
+  const openAuthenticator = () => Linking.openURL(totp.url).catch(() => showToast('Tidak ada aplikasi authenticator di HP ini. Pasang dulu, atau salin kuncinya.', 'info'));
 
   const valid = [
     f.name.trim().length >= 3 && !!f.industry.trim() && !!f.city && f.phone.replace(/\D/g, '').length >= 9 && /\S+@\S+\.\S+/.test(f.email) && f.password.length >= 6,
@@ -172,8 +185,10 @@ export default function DaftarBrand() {
   useHardwareBack(step > 0, back);
 
   const submit = async () => {
-    await api.registerBrand({
-      brand: {
+    const done = await attempt(
+      api.registerBrand({
+        login: { password: f.password, totp: { secret: totp.secret, code: f.otp } },
+        brand: {
         name: f.name.trim(),
         industry: f.industry.trim(),
         city: f.city,
@@ -193,7 +208,9 @@ export default function DaftarBrand() {
         },
         twoFA: true,
       },
-    });
+      }),
+    );
+    if (!done) return;
     showSuccess({
       emoji: '🛡️',
       title: 'Pengajuan Terkirim!',
@@ -238,14 +255,14 @@ export default function DaftarBrand() {
               disabled={busy}
               onPress={() => {
                 set('skipped', true);
-                setStep(4);
+                toSecurity();
               }}
             />
           ) : null}
           {step === 5 ? (
             <Button title="Kirim Pengajuan" style={styles.grow} disabled={!valid[5]} onPress={submit} />
           ) : (
-            <Button title={`Lanjut · ${STEPS[step + 1]}`} style={styles.grow} disabled={!valid[step] || busy} onPress={() => setStep(step + 1)} />
+            <Button title={`Lanjut · ${STEPS[step + 1]}`} style={styles.grow} disabled={!valid[step] || busy} onPress={() => (step === 3 ? toSecurity() : setStep(step + 1))} />
           )}
         </CtaBar>
       }>
@@ -439,21 +456,24 @@ export default function DaftarBrand() {
                   <Txt w={700}>Aplikasi authenticator</Txt>
                 </Row>
                 <Row gap={14} style={styles.mt12}>
-                  <View style={styles.qr}>
-                    <Txt size={11} w={800} color="qrInk">
-                      QR
-                    </Txt>
-                  </View>
-                  <Txt v="xs" color="ink2" lh={1.55} style={styles.grow}>
-                    Pindai kode QR dengan Google Authenticator / Authy, lalu masukkan 6 digit kode yang muncul.{'\n'}
+                  {isMock ? (
+                    <View style={styles.qr}>
+                      <Txt size={11} w={800} color="qrInk">
+                        QR
+                      </Txt>
+                    </View>
+                  ) : null}
+                  <Txt v="xs" color="ink2" lh={1.55} style={styles.grow} selectable={!isMock}>
+                    {isMock ? 'Pindai kode QR dengan' : 'Tambahkan XON ke'} Google Authenticator / Authy, lalu masukkan 6 digit kode yang muncul.{'\n'}
                     <Txt color="muted">
                       Kunci manual:{' '}
-                      <Txt w={700} pixel>
-                        XON4 7K2Q
+                      <Txt w={700} pixel={isMock} color={isMock ? undefined : 'ink'}>
+                        {isMock ? totp.secret : totp.secret.replace(/(.{4})(?=.)/g, '$1 ')}
                       </Txt>
                     </Txt>
                   </Txt>
                 </Row>
+                {!isMock && !f.twoFA ? <Button block size="sm" variant="softTeal" title="Buka di aplikasi authenticator" style={styles.mt12} onPress={openAuthenticator} /> : null}
               </Card>
               {f.twoFA ? (
                 <Banner tone="success" icon={Check} style={styles.mt16}>
@@ -463,7 +483,7 @@ export default function DaftarBrand() {
                 </Banner>
               ) : (
                 <>
-                  <Field label="Kode 6 digit" hint="Demo: masukkan 6 digit angka apa saja." style={styles.mt16}>
+                  <Field label="Kode 6 digit" hint={isMock ? 'Demo: masukkan 6 digit angka apa saja.' : source.dev ? 'Server dev: 000000 juga diterima.' : undefined} style={styles.mt16}>
                     <CodeInput value={f.otp} onChange={(v) => set('otp', v)} size={24} ls={0.4} height={58} />
                   </Field>
                   <Button block variant="teal" disabled={f.otp.length < 6 || busy} onPress={checkOtp}>

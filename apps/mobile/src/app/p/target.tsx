@@ -58,7 +58,7 @@ function TargetForm({ initial, onSave }: { initial?: SavingTarget; onSave: (t: S
 }
 
 export default function Target() {
-  const { state, api, showToast } = useStore();
+  const { state, api, attempt, showToast } = useStore();
   const { playerId } = useMe();
   const fin = usePlayerFinance();
   const { canTake, brandOf } = useQuestHelpers();
@@ -66,7 +66,7 @@ export default function Target() {
   const t = fin.target;
 
   const save = async (target: SavingTarget) => {
-    await api.setTarget({ playerId, target });
+    if (!(await attempt(api.setTarget({ playerId, target })))) return;
     setEdit(false);
     showToast('Target keuangan disimpan');
   };

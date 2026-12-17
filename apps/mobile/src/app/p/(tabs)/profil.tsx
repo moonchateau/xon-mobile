@@ -50,7 +50,9 @@ function ReviewCard({ r }: { r: ReviewRow }) {
 }
 
 export default function Profil() {
-  const { state, api, demo, showToast } = useStore();
+  const { state, api, attempt, demo, source, showToast } = useStore();
+  /** Switching accounts needs mock data or a development server; only mock data can start over from here. */
+  const isMock = source.kind === 'mock';
   const { player, playerId } = useMe();
   const fin = usePlayerFinance();
   const [allReviews, setAllReviews] = useState(false);
@@ -234,7 +236,7 @@ export default function Profil() {
               <Txt v="small" w={700} style={styles.flex}>
                 {l}
               </Txt>
-              <Toggle on={!!player.push?.[k]} onChange={() => api.togglePush({ playerId, key: k })} label={l} />
+              <Toggle on={!!player.push?.[k]} onChange={() => attempt(api.togglePush({ playerId, key: k }), { block: false })} label={l} />
             </ListItem>
           ))}
         </MenuGroup>
@@ -250,27 +252,30 @@ export default function Profil() {
           <MenuItem icon={HelpCircle} label="Pusat Bantuan" onPress={soon} />
         </MenuGroup>
 
-        <SectionHead title="Mode Demo" />
+        <SectionHead title={isMock || source.dev ? 'Mode Demo' : 'Sesi'} />
         <MenuGroup>
-          <MenuItem
-            icon={Repeat}
-            label="Ganti ke Mode Brand"
-            sub="Lihat aplikasi dari sisi brand"
-            bg="primary50"
-            color="primary"
-            onPress={() => {
-              demo.switchRole({ role: 'brand' });
-              resetTo(HOME_OF.brand);
-            }}
-          />
-          <MenuItem
-            icon={RefreshCw}
-            label="Reset Data Demo"
-            onPress={() => {
-              demo.reset();
-              showToast('Data demo sudah direset');
-            }}
-          />
+          {isMock || source.dev ? (
+            <MenuItem
+              icon={Repeat}
+              label="Ganti ke Mode Brand"
+              sub="Lihat aplikasi dari sisi brand"
+              bg="primary50"
+              color="primary"
+              onPress={async () => {
+                if (await attempt(demo.switchRole({ role: 'brand' }))) resetTo(HOME_OF.brand);
+              }}
+            />
+          ) : null}
+          {isMock ? (
+            <MenuItem
+              icon={RefreshCw}
+              label="Reset Data Demo"
+              onPress={() => {
+                demo.reset();
+                showToast('Data demo sudah direset');
+              }}
+            />
+          ) : null}
           <MenuItem
             icon={LogOut}
             label="Keluar"

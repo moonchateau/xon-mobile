@@ -36,7 +36,7 @@ function Busy() {
 
 export default function KybStatus() {
   const { brand, brandId } = useMe();
-  const { api, services, showToast } = useStore();
+  const { api, attempt, services, showToast } = useStore();
   const [sheet, setSheet] = useState<Sheets>(null);
   const [busy, setBusy] = useState(false);
   const alive = useRef(true);
@@ -58,7 +58,7 @@ export default function KybStatus() {
   const [prof, setProf] = useState({ logo: false, website: brand.website || '', address: brand.address || '' });
   const [otp, setOtp] = useState('');
 
-  const update = (data: Parameters<typeof api.updateBrand>[0]['data']) => api.updateBrand({ brandId, data });
+  const update = (data: Parameters<typeof api.updateBrand>[0]['data']) => attempt(api.updateBrand({ brandId, data }));
   /** Run a simulated check with the busy state on; ignore the result if the screen has closed. */
   const check = async <T,>(job: () => Promise<T>, then: (r: T) => void) => {
     setBusy(true);
@@ -79,23 +79,22 @@ export default function KybStatus() {
     { ok: !!brand.twoFA, label: 'Autentikasi dua langkah (2FA)', action: () => setSheet('2fa') },
   ];
 
-  const resubmit = () => {
-    update({ kyb: { status: 'diproses', note: '', submittedAt: new Date().toISOString() } });
-    showToast('Pengajuan dikirim ulang ke admin');
+  const resubmit = async () => {
+    if (await update({ kyb: { status: 'diproses', note: '', submittedAt: new Date().toISOString() } })) showToast('Pengajuan dikirim ulang ke admin');
   };
 
   const verifyOwner = () =>
     check(
       () => services.brandVerification.verifyOwnership({ method, value: handle.trim(), code }),
-      (r) => {
-        update({ kyb: { ownership: { method, value: handle.trim(), verified: r.verified } } });
+      async (r) => {
+        if (!(await update({ kyb: { ownership: { method, value: handle.trim(), verified: r.verified } } }))) return;
         setSheet(null);
         showToast('Kepemilikan merek terverifikasi');
       },
     );
 
-  const saveProfile = () => {
-    update({ website: prof.website, address: prof.address, kyb: { profileComplete: true } });
+  const saveProfile = async () => {
+    if (!(await update({ website: prof.website, address: prof.address, kyb: { profileComplete: true } }))) return;
     setSheet(null);
     showToast('Profil brand dilengkapi');
   };
@@ -103,8 +102,8 @@ export default function KybStatus() {
   const enable2fa = () =>
     check(
       () => services.brandVerification.verifyTwoFA(otp),
-      () => {
-        update({ twoFA: true });
+      async () => {
+        if (!(await update({ twoFA: true }))) return;
         setOtp('');
         setSheet(null);
         showToast('2FA diaktifkan');

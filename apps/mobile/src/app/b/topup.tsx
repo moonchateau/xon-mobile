@@ -19,7 +19,7 @@ const METHODS: TopUpMethod[] = [
 ];
 
 export default function TopUp() {
-  const { api, showToast } = useStore();
+  const { api, attempt, showToast } = useStore();
   const { brandId } = useMe();
   const { balance } = useBrandFinance();
   const [amount, setAmount] = useState(2500000);
@@ -31,7 +31,7 @@ export default function TopUp() {
   const done = async () => {
     if (busy) return;
     setBusy(true);
-    await api.topup({ brandId, amount, method: m.label });
+    if (!(await attempt(api.topup({ brandId, amount, method: m.label })))) return setBusy(false);
     showSuccess({
       emoji: '💰',
       title: 'Top up berhasil!',

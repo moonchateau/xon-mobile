@@ -51,7 +51,8 @@
         {
           "locationWhenInUsePermission": "XON memakai lokasi untuk memastikan kamu berada di lokasi quest saat mengirim bukti."
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true,

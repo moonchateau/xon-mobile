@@ -19,7 +19,7 @@ const AGREE = ['Saya memenuhi semua syarat quest ini', 'Saya setuju S&K XON dan 
 
 export default function DetailQuest() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { api, showToast } = useStore();
+  const { api, attempt, showToast } = useStore();
   const { player, playerId } = useMe();
   const { quest: getQuest, participantsOf, myParticipation, canTake, takenToday, brandOf, playerOf, invitedTo } = useQuestHelpers();
   const [sheet, setSheet] = useState(false);
@@ -47,8 +47,10 @@ export default function DetailQuest() {
   const streakBonus = player.streak?.bonus ? RULES.streakBonusXp : 0;
 
   const take = async () => {
-    const { pid } = await api.takeQuest({ questId: quest.id, playerId });
+    const done = await attempt(api.takeQuest({ questId: quest.id, playerId }));
     setSheet(false);
+    if (!done) return;
+    const { pid } = done.value;
     showSuccess({
       emoji: '🔒',
       title: 'Slot terkunci untukmu!',
@@ -61,7 +63,7 @@ export default function DetailQuest() {
   };
 
   const sendReport = async () => {
-    await api.reportQuest({ questId: quest.id, playerId, reason, note });
+    if (!(await attempt(api.reportQuest({ questId: quest.id, playerId, reason, note })))) return;
     setReport(false);
     setReason('');
     setNote('');

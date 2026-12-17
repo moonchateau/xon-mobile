@@ -307,3 +307,9 @@ export type AppState = {
   notifs: Notif[];
   adminLog: AdminLogEntry[];
 };
+
+/**
+ * All data, without who's looking at it. The API sends a player or brand the part
+ * they may see in this same shape (GET /v1/state), so the selectors work on it.
+ */
+export type Snapshot = Omit<AppState, 'auth'>;

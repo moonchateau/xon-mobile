@@ -48,5 +48,7 @@ Docs: https://docs.expo.dev/eas/index.md
   get simulated from the hidden dev menu.
 - Render all text with `src/components/ui/Txt.tsx` and take colours from `src/theme/tokens.ts`. Don't hard-code hex
   values in screens.
+- Screens call the API through `attempt(api.…)` from the store, so a refusal or lost connection is shown. Both data
+  sources (sample data and server) must keep working.
 - After porting a screen, add it to `SCREENS` in `scripts/compare/shoot.mjs` and compare against the mockup.
 - Must run in **Expo Go**: only use libraries bundled with Expo Go (check with `npx expo install`).
